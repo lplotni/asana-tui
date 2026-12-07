@@ -83,15 +83,15 @@ Plan: [`plan.md`](plan.md). Spec: [`docs/SPEC-board.md`](../docs/SPEC-board.md) 
 
 ---
 
-### - [ ] T59: Images in descriptions (F33e)
+### - [x] T59: Images in descriptions (F33e)
 
 **Description:** `core::mention::rich_text` takes images (label and attachment GID) and writes `<img data-asana-gid="…"/>` for their labels. `core::set_notes` takes images: it checks the description, uploads them, then writes. `SaveNotes` carries the editor's images.
 
 **Acceptance criteria:**
-- [ ] Rich text with an image label has `<img data-asana-gid="…"/>` in its place; mentions still work beside it.
-- [ ] `set_notes` with images: check, upload, write; a conflict uploads nothing.
-- [ ] `Ctrl-s` on a description with images sends them with `SaveNotes`; a refusal keeps the text in the recovery file, as today.
-- [ ] `tui.md` describes images in descriptions and that they don't survive the next edit.
+- [x] Rich text with an image label has `<img data-asana-gid="…"/>` in its place; mentions still work beside it.
+- [x] `set_notes` with images: check, upload, write; a conflict uploads nothing.
+- [x] `Ctrl-s` on a description with images sends them with `SaveNotes`; a refusal keeps the text in the recovery file, as today.
+- [x] `tui.md` describes images in descriptions and that they don't survive the next edit.
 
 **Verification:** `cargo test` (wiremock, pure functions, app tests), clippy, fmt.
 

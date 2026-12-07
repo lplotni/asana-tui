@@ -306,11 +306,12 @@ pub enum Effect {
         images: Vec<Upload>,
     },
     /// Save the description unless it's no longer `expected_notes`, the one
-    /// the edit started from.
+    /// the edit started from; its labelled images are uploaded first (F33e).
     SaveNotes {
         task_gid: String,
         text: String,
         mentions: Vec<Mention>,
+        images: Vec<Image>,
         expected_notes: Option<String>,
     },
     /// Send [`Msg::SearchDue`] for `seq` after [`picker::SEARCH_DEBOUNCE`].
@@ -1050,10 +1051,6 @@ impl App {
                 let Some(editor) = self.editor.as_mut().filter(|e| e.task_gid == task_gid) else {
                     return Vec::new();
                 };
-                if editor.kind == EditorKind::Description && !images.is_empty() {
-                    self.toast = Some(Toast::info("Images can be pasted into comments"));
-                    return Vec::new();
-                }
                 editor.paste_images(images);
                 editor.textarea.insert_str(text);
                 if let Some(problem) = problem {
@@ -2693,12 +2690,12 @@ impl App {
 
     /// Shows the new description right away and saves it, remembering the old
     /// one in case saving fails. Unchanged text isn't saved.
-    fn show_and_save_description(
-        &mut self,
-        task_gid: String,
-        text: String,
-        mentions: Vec<Mention>,
-    ) -> Vec<Effect> {
+    fn show_and_save_description(&mut self, task_gid: String, draft: Draft) -> Vec<Effect> {
+        let Draft {
+            text,
+            mentions,
+            images,
+        } = draft;
         let Some(Detail::Loaded(detail)) = self.details.get_mut(&task_gid) else {
             return Vec::new();
         };
@@ -2714,6 +2711,7 @@ impl App {
             task_gid,
             text,
             mentions,
+            images,
             expected_notes,
         }]
     }
@@ -2854,9 +2852,7 @@ impl App {
                 Vec::new()
             }
             EditorKind::Comment => self.show_and_post_comment(task_gid, draft),
-            EditorKind::Description => {
-                self.show_and_save_description(task_gid, draft.text, draft.mentions)
-            }
+            EditorKind::Description => self.show_and_save_description(task_gid, draft),
         }
     }
 

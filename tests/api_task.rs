@@ -5,6 +5,7 @@ use asn::api::tasks::{STORY_FIELDS, TASK_FIELDS};
 use asn::api::{ApiError, Client};
 use asn::config::Token;
 use asn::core;
+use asn::core::mention;
 use serde_json::{Value, json};
 use wiremock::matchers::{
     body_string_contains, header_regex, method, path, query_param, query_param_is_missing,
@@ -187,9 +188,16 @@ async fn set_notes_writes_the_text_when_the_description_is_unchanged() {
         .mount(&server)
         .await;
 
-    core::set_notes(&client(&server), TASK, "New text", &[], Some("Old text"))
-        .await
-        .unwrap();
+    core::set_notes(
+        &client(&server),
+        TASK,
+        "New text",
+        &[],
+        &[],
+        Some("Old text"),
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -209,9 +217,16 @@ async fn set_notes_refuses_when_the_description_changed_meanwhile() {
         .mount(&server)
         .await;
 
-    let err = core::set_notes(&client(&server), TASK, "New text", &[], Some("Old text"))
-        .await
-        .unwrap_err();
+    let err = core::set_notes(
+        &client(&server),
+        TASK,
+        "New text",
+        &[],
+        &[],
+        Some("Old text"),
+    )
+    .await
+    .unwrap_err();
 
     assert!(matches!(err, core::SaveNotesError::Conflict), "{err:?}");
     assert_eq!(
@@ -444,6 +459,7 @@ async fn a_description_with_a_mention_is_saved_as_rich_text() {
         TASK,
         "Owner: @Ada Lovelace",
         &[ada()],
+        &[],
         None,
     )
     .await
@@ -669,4 +685,81 @@ async fn attach_all_returns_every_attachment_in_order() {
 
     let gids: Vec<&str> = attached.iter().map(|a| a.gid.as_str()).collect();
     assert_eq!(gids, ["1200000000000071", "1200000000000072"]);
+}
+
+/// The description is "Old text" on Asana.
+async fn serve_notes(server: &MockServer, notes: &str) {
+    Mock::given(method("GET"))
+        .and(path(format!("/tasks/{TASK}")))
+        .and(query_param("opt_fields", "notes"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "gid": TASK, "notes": notes } })),
+        )
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn a_description_with_an_image_uploads_it_then_writes_it_inline() {
+    let server = MockServer::start().await;
+    serve_notes(&server, "Old text").await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .and(body_string_contains("filename=\"a.png\""))
+        .respond_with(uploaded("1200000000000071", "a.png"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path(format!("/tasks/{TASK}")))
+        .and(wiremock::matchers::body_json(json!({ "data": {
+            "html_notes": "<body>New text\n<img data-asana-gid=\"1200000000000071\"/></body>"
+        } })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {} })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let a = mention::image(Upload::new("a.png", b"png".to_vec()), &[]);
+    // Its label was deleted, so it isn't uploaded.
+    let gone = mention::image(Upload::new("gone.png", b"png".to_vec()), &[]);
+
+    core::set_notes(
+        &client(&server),
+        TASK,
+        "New text\n[image: a.png]",
+        &[],
+        &[a, gone],
+        Some("Old text"),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_description_changed_elsewhere_uploads_no_image() {
+    let server = MockServer::start().await;
+    serve_notes(&server, "Changed on the web").await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(uploaded("1200000000000071", "a.png"))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let a = mention::image(Upload::new("a.png", b"png".to_vec()), &[]);
+
+    let result = core::set_notes(
+        &client(&server),
+        TASK,
+        "New text\n[image: a.png]",
+        &[],
+        &[a],
+        Some("Old text"),
+    )
+    .await;
+
+    assert!(
+        matches!(result, Err(core::SaveNotesError::Conflict)),
+        "{result:?}"
+    );
 }

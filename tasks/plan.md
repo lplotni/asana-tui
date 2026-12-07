@@ -21,11 +21,11 @@ Paste an image into the comment or description editor. The image is uploaded to 
 - [x] T56: Images in the comment editor (F33b)
 - [x] T57: Paste a file path (F33c)
 - [x] T58: `Ctrl-v` pastes from the clipboard (F33d)
-- [ ] T59: Images in descriptions (F33e)
+- [x] T59: Images in descriptions (F33e)
 
 ### Checkpoint: images
-- [ ] fmt, clippy and tests pass
-- [ ] Docs: `cli.md`, `tui.md`, `asana-api.md` and the skill
+- [x] fmt, clippy and tests pass
+- [x] Docs: `cli.md`, `tui.md`, `asana-api.md` and the skill
 - [ ] Left to the user: I1 (`asn attach` on a throwaway task) and I2 (an inline image in a description)
 
 ## Risks and Mitigations

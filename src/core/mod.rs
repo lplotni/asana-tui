@@ -11,7 +11,7 @@ use crate::api::search::FoundTask;
 use crate::api::tasks::{CustomField, Membership, Named, Task, TaskStory, Text};
 use crate::api::{ApiError, Client, Page};
 use crate::config::SearchMode;
-use mention::Mention;
+use mention::{Image, InlineImage, Mention};
 
 /// Page size requested from Asana. Pages can still come back shorter or empty.
 const PAGE_SIZE: u32 = 100;
@@ -105,7 +105,7 @@ pub async fn comment(
     text: &str,
     mentions: &[Mention],
 ) -> Result<TaskStory, ApiError> {
-    match mention::rich_text(text, mentions) {
+    match mention::rich_text(text, mentions, &[]) {
         Some(html) => client.add_comment(task_gid, Text::Rich(&html)).await,
         None => client.add_comment(task_gid, Text::Plain(text)).await,
     }
@@ -661,8 +661,10 @@ pub fn has_formatting(html_notes: &str) -> bool {
 }
 
 /// Replaces the task's description with `text` (rich text if it has
-/// mentions, else plain), unless the description is no longer
+/// mentions or images, else plain), unless the description is no longer
 /// `expected_notes`, the one the edit started from (then nothing is written).
+/// The `images` whose labels are in `text` are uploaded to the task once the
+/// description is known to be unchanged, then shown inline (F33e).
 /// Only the description is compared: anything else about the task may change
 /// meanwhile (an assignment, a comment, Asana's own follow-up to a write)
 /// without making the edit a conflict (F29a).
@@ -671,6 +673,7 @@ pub async fn set_notes(
     task_gid: &str,
     text: &str,
     mentions: &[Mention],
+    images: &[Image],
     expected_notes: Option<&str>,
 ) -> Result<(), SaveNotesError> {
     if let Some(expected) = expected_notes {
@@ -679,7 +682,20 @@ pub async fn set_notes(
             return Err(SaveNotesError::Conflict);
         }
     }
-    match mention::rich_text(text, mentions) {
+    let images = mention::images_in(text, images);
+    let files: Vec<Upload> = images.iter().map(|image| image.file.clone()).collect();
+    let attached = attach_all(client, task_gid, &files)
+        .await
+        .map_err(|(_, err)| err)?;
+    let inline: Vec<InlineImage> = images
+        .iter()
+        .zip(&attached)
+        .map(|(image, attachment)| InlineImage {
+            label: image.label.clone(),
+            gid: attachment.gid.clone(),
+        })
+        .collect();
+    match mention::rich_text(text, mentions, &inline) {
         Some(html) => client.set_notes(task_gid, Text::Rich(&html)).await?,
         None => client.set_notes(task_gid, Text::Plain(text)).await?,
     }

@@ -57,6 +57,14 @@ pub fn image(mut file: Upload, taken: &[Image]) -> Image {
     }
 }
 
+/// An image label in written text, and the attachment it was uploaded as:
+/// in rich text it's `<img data-asana-gid="…"/>` (F33e).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlineImage {
+    pub label: String,
+    pub gid: String,
+}
+
 /// The images whose labels are in `text`, in the order the labels appear.
 pub fn images_in(text: &str, images: &[Image]) -> Vec<Image> {
     let mut found: Vec<(usize, &Image)> = images
@@ -86,20 +94,33 @@ pub fn without_images(text: &str, images: &[Image]) -> String {
 /// or "@2026" stay text. Asana GIDs are 16 digits.
 const MIN_GID_DIGITS: usize = 10;
 
-/// `text` as Asana rich text: each `@Label` of `mentions` (longest first
-/// where they overlap) becomes a mention tag, everything else is escaped,
-/// and line breaks are kept. `None` when no mention is in the text, so it
-/// can be saved as plain text.
-pub fn rich_text(text: &str, mentions: &[Mention]) -> Option<String> {
-    let mut by_length: Vec<&Mention> = mentions.iter().filter(|m| !m.label.is_empty()).collect();
-    by_length.sort_by_key(|m| std::cmp::Reverse(m.label.len()));
+/// `text` as Asana rich text: each `@Label` of `mentions` becomes a
+/// mention tag and each label of `images` an inline image (longest label
+/// first where they overlap), everything else is escaped, and line breaks
+/// are kept. `None` when no label is in the text, so it can be saved as
+/// plain text.
+pub fn rich_text(text: &str, mentions: &[Mention], images: &[InlineImage]) -> Option<String> {
+    let mentioned = mentions
+        .iter()
+        .map(|m| (&m.label, format!(r#"<a data-asana-gid="{}"/>"#, m.gid)));
+    let inline = images
+        .iter()
+        .map(|i| (&i.label, format!(r#"<img data-asana-gid="{}"/>"#, i.gid)));
+    let mut tags: Vec<(&String, String)> = mentioned
+        .chain(inline)
+        .filter(|(label, _)| !label.is_empty())
+        .collect();
+    tags.sort_by_key(|(label, _)| std::cmp::Reverse(label.len()));
     let mut body = String::from("<body>");
     let mut tagged = false;
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
-        if let Some(m) = by_length.iter().find(|m| rest.starts_with(&m.label)) {
-            body.push_str(&format!(r#"<a data-asana-gid="{}"/>"#, m.gid));
-            rest = &rest[m.label.len()..];
+        if let Some((label, tag)) = tags
+            .iter()
+            .find(|(label, _)| rest.starts_with(label.as_str()))
+        {
+            body.push_str(tag);
+            rest = &rest[label.len()..];
             tagged = true;
             continue;
         }
@@ -298,8 +319,8 @@ mod tests {
 
     #[test]
     fn text_without_a_mention_stays_plain() {
-        assert_eq!(rich_text("Looks good", &[mention("@Ada", "7")]), None);
-        assert_eq!(rich_text("Looks good", &[]), None);
+        assert_eq!(rich_text("Looks good", &[mention("@Ada", "7")], &[]), None);
+        assert_eq!(rich_text("Looks good", &[], &[]), None);
     }
 
     #[test]
@@ -307,7 +328,8 @@ mod tests {
         assert_eq!(
             rich_text(
                 "Looks good @Ada Lovelace!",
-                &[mention("@Ada Lovelace", "7")]
+                &[mention("@Ada Lovelace", "7")],
+                &[]
             ),
             Some(r#"<body>Looks good <a data-asana-gid="7"/>!</body>"#.into())
         );
@@ -316,7 +338,7 @@ mod tests {
     #[test]
     fn everything_else_is_escaped_and_line_breaks_are_kept() {
         assert_eq!(
-            rich_text("a < b & c > d\n@Ada", &[mention("@Ada", "7")]),
+            rich_text("a < b & c > d\n@Ada", &[mention("@Ada", "7")], &[]),
             Some("<body>a &lt; b &amp; c &gt; d\n<a data-asana-gid=\"7\"/></body>".into())
         );
     }
@@ -326,7 +348,7 @@ mod tests {
         let mentions = [mention("@Ada", "1"), mention("@Ada Lovelace", "2")];
 
         assert_eq!(
-            rich_text("@Ada Lovelace and @Ada and @Ada Lovelace", &mentions),
+            rich_text("@Ada Lovelace and @Ada and @Ada Lovelace", &mentions, &[]),
             Some(
                 r#"<body><a data-asana-gid="2"/> and <a data-asana-gid="1"/> and <a data-asana-gid="2"/></body>"#
                     .into()
@@ -337,7 +359,7 @@ mod tests {
     #[test]
     fn a_mention_edited_away_is_plain_text() {
         assert_eq!(
-            rich_text("thanks @Ada Love", &[mention("@Ada Lovelace", "7")]),
+            rich_text("thanks @Ada Love", &[mention("@Ada Lovelace", "7")], &[]),
             None
         );
     }
@@ -425,7 +447,7 @@ mod tests {
         let (text, mentions) = editable("Owner: https://app.asana.com/1/1/profile/99", Some(html));
 
         assert_eq!(
-            rich_text(&text, &mentions),
+            rich_text(&text, &mentions, &[]),
             Some(r#"<body>Owner: <a data-asana-gid="11"/></body>"#.into())
         );
     }
@@ -521,6 +543,42 @@ mod tests {
         let text = "see [image: a.png] here\n[image: b.png]";
 
         assert_eq!(without_images(text, &[a]), "see  here\n[image: b.png]");
+    }
+
+    fn inline(label: &str, gid: &str) -> InlineImage {
+        InlineImage {
+            label: label.into(),
+            gid: gid.into(),
+        }
+    }
+
+    #[test]
+    fn an_image_label_becomes_an_inline_image() {
+        let images = [inline("[image: a.png]", "1200000000000071")];
+
+        assert_eq!(
+            rich_text("Before\n[image: a.png]\nAfter & more", &[], &images),
+            Some(
+                r#"<body>Before
+<img data-asana-gid="1200000000000071"/>
+After &amp; more</body>"#
+                    .into()
+            )
+        );
+    }
+
+    #[test]
+    fn images_and_mentions_go_together() {
+        let images = [inline("[image: a.png]", "1200000000000071")];
+
+        assert_eq!(
+            rich_text("@Ada see\n[image: a.png]", &[mention("@Ada", "7")], &images),
+            Some(
+                r#"<body><a data-asana-gid="7"/> see
+<img data-asana-gid="1200000000000071"/></body>"#
+                    .into()
+            )
+        );
     }
 
     #[test]

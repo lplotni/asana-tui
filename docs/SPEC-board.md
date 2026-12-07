@@ -495,12 +495,12 @@ Asked for by the user on 2026-12-07: paste an image into the comment or descript
 ### F33d. `Ctrl-v` pastes from the clipboard
 
 - In the editor, `Ctrl-v` reads the system clipboard with the `arboard` crate:
-  - files copied in Finder or a file manager are attached like a pasted path (F33c), if they're all images;
-  - otherwise an image on the clipboard (a screenshot taken to the clipboard, an image copied in a browser) is attached as a PNG named `Pasted image.png`.
+  - files copied in Finder or a file manager are attached like a pasted path (F33c). They must all be images; otherwise the toast says `Only image files can be pasted (asn attach takes any file)`. (Falling back to the clipboard's image would attach a copied PDF's icon on macOS.)
+  - with no files copied, the image on the clipboard (a screenshot taken to the clipboard, an image copied in a browser) is attached as a PNG named `Pasted image.png`.
 - With no image on the clipboard, the toast says `No image on the clipboard`. Text still pastes with the terminal's own paste.
 - `Ctrl-v` used to be the text area's page-down. `PageDown` still pages.
 - The clipboard is read off the event loop. It's the clipboard of the machine `asn` runs on, so over SSH it's the remote machine's.
-- The editor's footer and key hints add `Ctrl-v image`.
+- The editor's footer adds `Ctrl-v image`, and its key hints `Ctrl-v paste image`.
 
 ### F33e. Images in descriptions
 

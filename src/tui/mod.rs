@@ -442,6 +442,7 @@ fn run_effects(
                     task_gid,
                     text,
                     mentions,
+                    images,
                     expected_notes,
                 } => {
                     let result = core::set_notes(
@@ -449,6 +450,7 @@ fn run_effects(
                         &task_gid,
                         &text,
                         &mentions,
+                        &images,
                         expected_notes.as_deref(),
                     )
                     .await

@@ -1502,6 +1502,7 @@ fn a_changed_description_shows_at_once_and_is_saved_with_a_conflict_check() {
             text: "New text\n".into(),
             expected_notes: Some("Old text".into()),
             mentions: vec![],
+            images: vec![],
         }]
     );
     assert_eq!(notes_of(&app), "New text\n");
@@ -5092,15 +5093,35 @@ fn a_deleted_label_drops_its_image() {
 }
 
 #[test]
-fn images_go_into_comments_only_until_descriptions_take_them() {
+fn a_description_takes_pasted_images() {
     let mut app = loaded(3, 10);
     with_notes(&mut app, "Old text", "<body>Old text</body>");
     tab_e(&mut app);
 
     paste(&mut app, "t0", &["a.png"]);
 
-    assert_eq!(editing(&app).unwrap().2, "Old text");
-    assert!(app.toast.is_some());
+    assert_eq!(editing(&app).unwrap().2, "[image: a.png]\nOld text");
+}
+
+#[test]
+fn ctrl_s_saves_a_description_with_its_images() {
+    let mut app = loaded(3, 10);
+    with_notes(&mut app, "Old text", "<body>Old text</body>");
+    tab_e(&mut app);
+    paste(&mut app, "t0", &["a.png"]);
+
+    let effects = ctrl(&mut app, 's');
+
+    assert_eq!(
+        effects,
+        [Effect::SaveNotes {
+            task_gid: "t0".into(),
+            text: "[image: a.png]\nOld text".into(),
+            mentions: vec![],
+            images: vec![mention::image(png("a.png"), &[])],
+            expected_notes: Some("Old text".into()),
+        }]
+    );
 }
 
 // --- Pasting (F33c) -------------------------------------------------------

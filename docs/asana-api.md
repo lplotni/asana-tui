@@ -28,7 +28,7 @@ These come from Asana's public API (most from the [Notifications API](https://fo
 - **No archive.** The API can only mark notifications read or unread. `e` marks an item read, and it stays in the list, unlike `E` in the web Inbox, which removes it. Archive in the web app if you want an item gone: archived items disappear from `asn` at its next refresh.
 - **No grouping.** The web Inbox can bundle several notifications about one task into one card; `asn` lists them one by one.
 - **Polling, not push.** There are no webhooks for notifications, so new items appear on refresh (`R`, or every 5 s while the terminal is in front).
-- **Descriptions are edited as plain text.** Saving keeps @-mentions but replaces other formatting (links, lists, bold); `asn` asks first when a description has any. Edit formatted descriptions on the web.
+- **Descriptions are edited as plain text.** Saving keeps @-mentions but replaces other formatting (links, lists, bold, inline images); `asn` asks first when a description has any. Edit formatted descriptions on the web. Images pasted into the editor are the exception: they're saved inline.
 - **Mentions look like comments.** The API doesn't mark @mentions separately.
 - **Some tasks' comments can't be loaded.** For some tasks (likely those with replies to comments), Asana refuses the comment list with "unsupported parent in the public API: CommentStory". `asn` still shows the rest of the task and says why the comments are missing; read them on the web.
 - **Task search needs a paid plan.** On other plans Asana answers 402; set `ASN_SEARCH=typeahead` to search task names instead. Results are the 50 most relevant, and new or renamed tasks can take up to a minute to become searchable.
