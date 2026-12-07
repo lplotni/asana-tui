@@ -262,7 +262,6 @@ fn run_effects(
                 | Effect::SetCompleted { .. }
                 | Effect::Assign { .. }
                 | Effect::PostComment { .. }
-                | Effect::UploadImages { .. }
                 | Effect::AddToProject { .. }
                 | Effect::MoveToSection { .. }
                 | Effect::SetField { .. }
@@ -370,14 +369,19 @@ fn run_effects(
                     local_gid,
                     text,
                     mentions,
+                    images,
                 } => {
-                    let result = core::comment(&client, &task_gid, &text, &mentions)
-                        .await
-                        .map(Box::new)
-                        .map_err(|e| e.to_string());
+                    let posted =
+                        core::comment_with_images(&client, &task_gid, &text, &mentions, &images)
+                            .await;
+                    let (attached, result) = match posted {
+                        Ok(story) => (images.len(), Ok(story.map(Box::new))),
+                        Err((attached, err)) => (attached, Err(err.to_string())),
+                    };
                     Msg::CommentPosted {
                         task_gid,
                         local_gid,
+                        attached,
                         result,
                     }
                 }
@@ -417,23 +421,6 @@ fn run_effects(
                         images,
                         text: String::new(),
                         problem,
-                    }
-                }
-                Effect::UploadImages {
-                    task_gid,
-                    local_gid,
-                    images,
-                } => {
-                    let (attached, error) =
-                        match core::attach_all(&client, &task_gid, &images).await {
-                            Ok(attachments) => (attachments.len(), None),
-                            Err((attached, err)) => (attached, Some(err.to_string())),
-                        };
-                    Msg::ImagesUploaded {
-                        task_gid,
-                        local_gid,
-                        attached,
-                        error,
                     }
                 }
                 // Needs the terminal; handled by the event loop.

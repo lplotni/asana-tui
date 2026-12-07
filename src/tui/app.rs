@@ -142,10 +142,13 @@ pub enum Msg {
         task_gid: String,
         text: Option<String>,
     },
+    /// Comment `local_gid` was posted after its first `attached` images
+    /// (`None`: there were only images), or the refusal that stopped it.
     CommentPosted {
         task_gid: String,
         local_gid: String,
-        result: Result<Box<TaskStory>, String>,
+        attached: usize,
+        result: Result<Option<Box<TaskStory>>, String>,
     },
     /// Images read for the editor on `task_gid`, to go in at its cursor;
     /// or, when there are none, the pasted `text` instead and why (F33).
@@ -154,14 +157,6 @@ pub enum Msg {
         images: Vec<Upload>,
         text: String,
         problem: Option<String>,
-    },
-    /// The images of comment `local_gid` were uploaded: the first
-    /// `attached` of them, and the refusal that stopped the rest, if any.
-    ImagesUploaded {
-        task_gid: String,
-        local_gid: String,
-        attached: usize,
-        error: Option<String>,
     },
     NotesSaved {
         task_gid: String,
@@ -215,7 +210,6 @@ impl Msg {
             | Msg::CompletedSet { task_gid, .. }
             | Msg::AddedToProject { task_gid, .. }
             | Msg::NotesSaved { task_gid, .. }
-            | Msg::ImagesUploaded { task_gid, .. }
             | Msg::CommentPosted { task_gid, .. } => Some(task_gid),
             _ => None,
         }
@@ -280,11 +274,15 @@ pub enum Effect {
         task_gid: String,
         initial: String,
     },
+    /// Upload `images` to the task, in order, then post `text` (unless it's
+    /// blank), and send [`Msg::CommentPosted`] (F33b). One effect, so a quit
+    /// waits for the comment as well as its images.
     PostComment {
         task_gid: String,
         local_gid: String,
         text: String,
         mentions: Vec<Mention>,
+        images: Vec<Upload>,
     },
     /// Read the image files a paste named, then send [`Msg::Pasted`] with
     /// them, or with `text` to put in instead (F33c).
@@ -297,13 +295,6 @@ pub enum Effect {
     /// (F33d).
     ReadClipboard {
         task_gid: String,
-    },
-    /// Upload the images of comment `local_gid` to the task, in order, then
-    /// send [`Msg::ImagesUploaded`] (F33b).
-    UploadImages {
-        task_gid: String,
-        local_gid: String,
-        images: Vec<Upload>,
     },
     /// Save the description unless it's no longer `expected_notes`, the one
     /// the edit started from; its labelled images are uploaded first (F33e).
@@ -381,7 +372,6 @@ impl Effect {
             | Effect::SetCompleted { task_gid, .. }
             | Effect::AddToProject { task_gid, .. }
             | Effect::SaveNotes { task_gid, .. }
-            | Effect::UploadImages { task_gid, .. }
             | Effect::PostComment { task_gid, .. } => Some(task_gid),
             _ => None,
         }
@@ -1058,12 +1048,6 @@ impl App {
                 }
                 Vec::new()
             }
-            Msg::ImagesUploaded {
-                task_gid,
-                local_gid,
-                attached,
-                error,
-            } => self.images_uploaded(task_gid, local_gid, attached, error),
             Msg::CompletedSet {
                 task_gid,
                 name,
@@ -1111,36 +1095,9 @@ impl App {
             Msg::CommentPosted {
                 task_gid,
                 local_gid,
+                attached,
                 result,
-            } => {
-                let draft = self.posting.remove(&local_gid).unwrap_or_default();
-                let comments = match self.details.get_mut(&task_gid) {
-                    Some(Detail::Loaded(detail)) => Some(&mut detail.comments),
-                    _ => None,
-                };
-                match result {
-                    Ok(story) => {
-                        if let Some(comments) = comments
-                            && let Some(local) = comments.iter_mut().find(|c| c.gid == local_gid)
-                        {
-                            *local = *story;
-                        }
-                        self.toast = Some(Toast::info("Comment posted"));
-                        // Commenting means the task was dealt with.
-                        return self.mark_task_read(&task_gid);
-                    }
-                    Err(message) => {
-                        if let Some(comments) = comments {
-                            comments.retain(|c| c.gid != local_gid);
-                        }
-                        self.drafts.insert(task_gid, draft);
-                        self.toast = Some(Toast::error(format!(
-                            "Comment not posted: {message} (c reopens your text)"
-                        )));
-                    }
-                }
-                Vec::new()
-            }
+            } => self.comment_posted(task_gid, local_gid, attached, result),
             Msg::NotesSaved {
                 task_gid,
                 result: Ok(()),
@@ -2889,91 +2846,90 @@ impl App {
                 reaction_summary: Vec::new(),
             });
         }
-        if images.is_empty() {
-            let mentions = draft.mentions.clone();
-            self.posting.insert(local_gid.clone(), draft);
-            return vec![Effect::PostComment {
-                task_gid,
-                local_gid,
-                text,
-                mentions,
-            }];
+        if !images.is_empty() {
+            self.toast = Some(Toast::info(match images.len() {
+                1 => "Attaching image…".to_owned(),
+                n => format!("Attaching {n} images…"),
+            }));
         }
-        self.toast = Some(Toast::info(match images.len() {
-            1 => "Attaching image…".to_owned(),
-            n => format!("Attaching {n} images…"),
-        }));
         let files = images.iter().map(|image| image.file.clone()).collect();
+        let mentions = draft.mentions.clone();
+        // The draft keeps the labels: a refusal takes out only the images
+        // already attached.
         self.posting
             .insert(local_gid.clone(), Draft { images, ..draft });
-        vec![Effect::UploadImages {
+        vec![Effect::PostComment {
             task_gid,
             local_gid,
+            text,
+            mentions,
             images: files,
         }]
     }
 
-    /// The images of a comment were uploaded, or one was refused: post the
-    /// text without their labels, or keep a draft without the ones attached.
-    fn images_uploaded(
+    /// Asana answered comment `local_gid`: its first `attached` images went
+    /// in, and then the comment did (`None`: there were only images), or the
+    /// refusal stopped the rest. A refusal keeps a draft without the images
+    /// already attached, so posting it again doesn't attach them twice.
+    fn comment_posted(
         &mut self,
         task_gid: String,
         local_gid: String,
         attached: usize,
-        error: Option<String>,
+        result: Result<Option<Box<TaskStory>>, String>,
     ) -> Vec<Effect> {
-        let Some(draft) = self.posting.remove(&local_gid) else {
-            return Vec::new();
+        let draft = self.posting.remove(&local_gid).unwrap_or_default();
+        let comments = match self.details.get_mut(&task_gid) {
+            Some(Detail::Loaded(detail)) => Some(&mut detail.comments),
+            _ => None,
         };
-        if let Some(message) = error {
-            if let Some(Detail::Loaded(detail)) = self.details.get_mut(&task_gid) {
-                detail.comments.retain(|c| c.gid != local_gid);
+        let story = match result {
+            Ok(story) => story,
+            Err(message) => {
+                if let Some(comments) = comments {
+                    comments.retain(|c| c.gid != local_gid);
+                }
+                let (done, rest) = draft.images.split_at(attached.min(draft.images.len()));
+                let what = if rest.is_empty() {
+                    "Comment not posted"
+                } else {
+                    "Image not attached"
+                };
+                let text = if done.is_empty() {
+                    draft.text
+                } else {
+                    mention::without_images(&draft.text, done)
+                };
+                let kept = Draft {
+                    text,
+                    mentions: draft.mentions,
+                    images: rest.to_vec(),
+                };
+                self.drafts.insert(task_gid, kept);
+                self.toast = Some(Toast::error(format!(
+                    "{what}: {message} (c reopens your text)"
+                )));
+                return Vec::new();
             }
-            let (done, rest) = draft.images.split_at(attached.min(draft.images.len()));
-            let kept = Draft {
-                text: mention::without_images(&draft.text, done),
-                images: rest.to_vec(),
-                mentions: draft.mentions,
-            };
-            self.drafts.insert(task_gid, kept);
-            self.toast = Some(Toast::error(format!(
-                "Image not attached: {message} (c reopens your text)"
-            )));
-            return Vec::new();
-        }
-        // The task's attachments show once it reloads.
-        let reload = Effect::LoadDetail {
-            gid: task_gid.clone(),
         };
-        let text = mention::without_images(&draft.text, &draft.images);
-        if text.is_empty() {
-            self.toast = Some(Toast::info(match draft.images.len() {
-                1 => "Image attached".to_owned(),
-                n => format!("{n} images attached"),
-            }));
-            let mut effects = vec![reload];
-            // Attaching, like commenting, means the task was dealt with.
-            effects.extend(self.mark_task_read(&task_gid));
-            return effects;
+        self.toast = Some(Toast::info(match (&story, draft.images.len()) {
+            (Some(_), _) => "Comment posted".to_owned(),
+            (None, 1) => "Image attached".to_owned(),
+            (None, n) => format!("{n} images attached"),
+        }));
+        if let Some(story) = story
+            && let Some(comments) = comments
+            && let Some(local) = comments.iter_mut().find(|c| c.gid == local_gid)
+        {
+            *local = *story;
         }
-        let mentions = draft.mentions.clone();
-        self.posting.insert(
-            local_gid.clone(),
-            Draft {
-                text: text.clone(),
-                mentions: draft.mentions,
-                images: Vec::new(),
-            },
-        );
-        vec![
-            Effect::PostComment {
-                task_gid,
-                local_gid,
-                text,
-                mentions,
-            },
-            reload,
-        ]
+        // Commenting means the task was dealt with.
+        let mut effects = self.mark_task_read(&task_gid);
+        if !draft.images.is_empty() {
+            // The task's attachments show once it reloads.
+            effects.push(Effect::LoadDetail { gid: task_gid });
+        }
+        effects
     }
 
     /// Opens the selected item: a loaded task by its permalink, otherwise by

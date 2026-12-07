@@ -137,6 +137,27 @@ pub async fn attach_all(
     Ok(attached)
 }
 
+/// Uploads `images` to the task, then adds `text` as a comment (as
+/// [`comment`] does), unless it's blank: then only the images are attached
+/// (`None`). A refusal stops the rest; it comes with how many images were
+/// attached (F33b).
+pub async fn comment_with_images(
+    client: &Client,
+    task_gid: &str,
+    text: &str,
+    mentions: &[Mention],
+    images: &[Upload],
+) -> Result<Option<TaskStory>, (usize, ApiError)> {
+    let attached = attach_all(client, task_gid, images).await?.len();
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    comment(client, task_gid, text, mentions)
+        .await
+        .map(Some)
+        .map_err(|err| (attached, err))
+}
+
 /// People, projects and tasks matching `query`, in that order, to
 /// @-mention: three typeahead searches at the same time.
 pub async fn search_mentions(

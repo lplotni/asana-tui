@@ -978,6 +978,7 @@ fn ctrl_s_posts_the_comment_and_closes_the_editor() {
             local_gid: "local-1".into(),
             text: "Hi".into(),
             mentions: vec![],
+            images: vec![],
         }]
     );
     assert!(app.editor.is_none());
@@ -1083,6 +1084,7 @@ fn a_written_comment_appears_at_once_and_is_posted() {
             local_gid: "local-1".into(),
             text: "Ship it\n".into(),
             mentions: vec![],
+            images: vec![],
         }]
     );
     let comments = comments_of(&app, "t0");
@@ -1109,7 +1111,8 @@ fn the_posted_comment_replaces_the_local_one() {
     app.update(Msg::CommentPosted {
         task_gid: "t0".into(),
         local_gid: "local-1".into(),
-        result: Ok(Box::new(stored)),
+        attached: 0,
+        result: Ok(Some(Box::new(stored))),
     });
 
     let comments = comments_of(&app, "t0");
@@ -1132,6 +1135,7 @@ fn a_failed_post_removes_the_comment_and_keeps_the_text_as_a_draft() {
     app.update(Msg::CommentPosted {
         task_gid: "t0".into(),
         local_gid: "local-1".into(),
+        attached: 0,
         result: Err("timed out".into()),
     });
 
@@ -1161,6 +1165,7 @@ fn commenting_works_before_the_details_have_loaded() {
             local_gid: "local-1".into(),
             text: "Hi".into(),
             mentions: vec![],
+            images: vec![],
         }]
     );
 }
@@ -1575,7 +1580,8 @@ fn a_posted_comment_marks_the_tasks_unread_notifications_read() {
     let effects = app.update(Msg::CommentPosted {
         task_gid: "t0".into(),
         local_gid: "local-1".into(),
-        result: Ok(Box::new(stored)),
+        attached: 0,
+        result: Ok(Some(Box::new(stored))),
     });
 
     assert_eq!(
@@ -1601,6 +1607,7 @@ fn a_failed_comment_leaves_the_notifications_unread() {
     let effects = app.update(Msg::CommentPosted {
         task_gid: "t0".into(),
         local_gid: "local-1".into(),
+        attached: 0,
         result: Err("timed out".into()),
     });
 
@@ -1622,7 +1629,8 @@ fn commenting_on_an_already_read_task_sends_no_mark() {
     let effects = app.update(Msg::CommentPosted {
         task_gid: "t0".into(),
         local_gid: "local-1".into(),
-        result: Ok(Box::new(stored)),
+        attached: 0,
+        result: Ok(Some(Box::new(stored))),
     });
 
     assert!(effects.is_empty());
@@ -2669,7 +2677,8 @@ fn a_comment_posted_from_the_board_marks_that_tasks_notifications_read() {
     let effects = app.update(Msg::CommentPosted {
         task_gid: "t2".into(),
         local_gid: "local-1".into(),
-        result: Ok(Box::new(task_detail().comments[0].clone())),
+        attached: 0,
+        result: Ok(Some(Box::new(task_detail().comments[0].clone()))),
     });
 
     assert!(
@@ -3384,6 +3393,7 @@ fn a_posted_comment_carries_its_mentions() {
             local_gid: "local-1".into(),
             text: "Hi @Ada Lovelace".into(),
             mentions: vec![ada_mention()],
+            images: vec![],
         }]
     );
 }
@@ -3398,6 +3408,7 @@ fn a_comment_that_failed_to_post_keeps_its_mentions() {
     app.update(Msg::CommentPosted {
         task_gid: "t0".into(),
         local_gid: "local-1".into(),
+        attached: 0,
         result: Err("timed out".into()),
     });
     keys(&mut app, "c");
@@ -4853,12 +4864,23 @@ fn paste(app: &mut App, task_gid: &str, names: &[&str]) -> Vec<Effect> {
     })
 }
 
-fn uploaded(app: &mut App, attached: usize, error: Option<&str>) -> Vec<Effect> {
-    app.update(Msg::ImagesUploaded {
+/// Asana's answer to comment `local-1` on t0, after `attached` images.
+fn posted(app: &mut App, attached: usize, result: Result<Option<&str>, &str>) -> Vec<Effect> {
+    let result = result
+        .map(|text| {
+            text.map(|text| {
+                let mut story = task_detail().comments[0].clone();
+                story.gid = "999".into();
+                story.text = Some(text.into());
+                Box::new(story)
+            })
+        })
+        .map_err(str::to_owned);
+    app.update(Msg::CommentPosted {
         task_gid: "t0".into(),
         local_gid: "local-1".into(),
         attached,
-        error: error.map(str::to_owned),
+        result,
     })
 }
 
@@ -4905,7 +4927,7 @@ fn a_paste_for_an_editor_that_closed_or_moved_on_is_dropped() {
 }
 
 #[test]
-fn ctrl_s_uploads_the_images_first_and_shows_the_comment_at_once() {
+fn ctrl_s_posts_the_text_without_labels_with_its_images_in_one_write() {
     let mut app = loaded(3, 10);
     loaded_detail(&mut app, "t0");
     keys(&mut app, "cLook");
@@ -4913,11 +4935,14 @@ fn ctrl_s_uploads_the_images_first_and_shows_the_comment_at_once() {
 
     let effects = ctrl(&mut app, 's');
 
+    // One effect, so quitting waits for the comment as well as its images.
     assert_eq!(
         effects,
-        [Effect::UploadImages {
+        [Effect::PostComment {
             task_gid: "t0".into(),
             local_gid: "local-1".into(),
+            text: "Look".into(),
+            mentions: vec![],
             images: vec![png("a.png")],
         }]
     );
@@ -4943,35 +4968,29 @@ fn only_labelled_images_go_in_label_order_even_through_the_external_editor() {
 
     assert_eq!(
         effects,
-        [Effect::UploadImages {
+        [Effect::PostComment {
             task_gid: "t0".into(),
             local_gid: "local-1".into(),
+            text: "Hi".into(),
+            mentions: vec![],
             images: vec![png("c.png"), png("a.png")],
         }]
     );
 }
 
 #[test]
-fn once_the_images_are_attached_the_text_without_labels_is_posted() {
+fn a_comment_posted_with_images_reloads_the_task_for_its_attachments() {
     let mut app = loaded(3, 10);
+    loaded_detail(&mut app, "t0");
     keys(&mut app, "cLook");
     paste(&mut app, "t0", &["a.png"]);
     ctrl(&mut app, 's');
 
-    let effects = uploaded(&mut app, 1, None);
+    let effects = posted(&mut app, 1, Ok(Some("Look")));
 
-    assert_eq!(
-        effects,
-        [
-            Effect::PostComment {
-                task_gid: "t0".into(),
-                local_gid: "local-1".into(),
-                text: "Look".into(),
-                mentions: vec![],
-            },
-            Effect::LoadDetail { gid: "t0".into() },
-        ]
-    );
+    assert!(effects.contains(&Effect::LoadDetail { gid: "t0".into() }));
+    assert_eq!(comments_of(&app, "t0").last().unwrap().0, "999");
+    assert_eq!(app.toast.as_ref().unwrap().text, "Comment posted");
 }
 
 #[test]
@@ -4981,17 +5000,16 @@ fn only_images_attach_without_a_comment() {
     let before = comments_of(&app, "t0").len();
     keys(&mut app, "c");
     paste(&mut app, "t0", &["a.png", "b.png"]);
-    ctrl(&mut app, 's');
+    let effects = ctrl(&mut app, 's');
+    assert!(
+        matches!(&effects[..], [Effect::PostComment { text, images, .. }] if text.is_empty() && images.len() == 2),
+        "{effects:?}"
+    );
     assert_eq!(comments_of(&app, "t0").len(), before, "no comment to show");
 
-    let effects = uploaded(&mut app, 2, None);
+    let effects = posted(&mut app, 2, Ok(None));
 
     assert!(effects.contains(&Effect::LoadDetail { gid: "t0".into() }));
-    assert!(
-        !effects
-            .iter()
-            .any(|e| matches!(e, Effect::PostComment { .. }))
-    );
     assert_eq!(app.toast.as_ref().unwrap().text, "2 images attached");
 }
 
@@ -5004,7 +5022,7 @@ fn a_refused_image_leaves_a_draft_without_the_images_already_attached() {
     paste(&mut app, "t0", &["a.png", "b.png"]);
     ctrl(&mut app, 's');
 
-    let effects = uploaded(&mut app, 1, Some("file: too large"));
+    let effects = posted(&mut app, 1, Err("file: too large"));
 
     assert!(effects.is_empty());
     assert_eq!(comments_of(&app, "t0").len(), before);
@@ -5018,9 +5036,11 @@ fn a_refused_image_leaves_a_draft_without_the_images_already_attached() {
     assert_eq!(editing(&app).unwrap().2, "Look\n[image: b.png]");
     assert_eq!(
         ctrl(&mut app, 's'),
-        [Effect::UploadImages {
+        [Effect::PostComment {
             task_gid: "t0".into(),
             local_gid: "local-2".into(),
+            text: "Look".into(),
+            mentions: vec![],
             images: vec![png("b.png")],
         }]
     );
@@ -5032,14 +5052,13 @@ fn a_refused_comment_after_its_images_leaves_a_draft_without_labels() {
     keys(&mut app, "cLook");
     paste(&mut app, "t0", &["a.png"]);
     ctrl(&mut app, 's');
-    uploaded(&mut app, 1, None);
 
-    app.update(Msg::CommentPosted {
-        task_gid: "t0".into(),
-        local_gid: "local-1".into(),
-        result: Err("timed out".into()),
-    });
+    posted(&mut app, 1, Err("timed out"));
 
+    assert_eq!(
+        app.toast.as_ref().unwrap().text,
+        "Comment not posted: timed out (c reopens your text)"
+    );
     keys(&mut app, "c");
     assert_eq!(editing(&app).unwrap().2, "Look");
     assert_eq!(
@@ -5049,6 +5068,7 @@ fn a_refused_comment_after_its_images_leaves_a_draft_without_labels() {
             local_gid: "local-2".into(),
             text: "Look".into(),
             mentions: vec![],
+            images: vec![],
         }]
     );
 }
@@ -5063,13 +5083,9 @@ fn a_cancelled_comment_keeps_its_images_in_the_draft() {
 
     let effects = ctrl(&mut app, 's');
 
-    assert_eq!(
-        effects,
-        [Effect::UploadImages {
-            task_gid: "t0".into(),
-            local_gid: "local-1".into(),
-            images: vec![png("a.png")],
-        }]
+    assert!(
+        matches!(&effects[..], [Effect::PostComment { images, .. }] if *images == [png("a.png")]),
+        "{effects:?}"
     );
 }
 
@@ -5087,7 +5103,7 @@ fn a_deleted_label_drops_its_image() {
     let effects = ctrl(&mut app, 's');
 
     assert!(
-        matches!(&effects[..], [Effect::PostComment { text, .. }] if text == "Look"),
+        matches!(&effects[..], [Effect::PostComment { text, images, .. }] if text == "Look" && images.is_empty()),
         "{effects:?}"
     );
 }

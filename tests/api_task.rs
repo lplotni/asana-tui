@@ -763,3 +763,90 @@ async fn a_description_changed_elsewhere_uploads_no_image() {
         "{result:?}"
     );
 }
+
+/// Asana's answer to a new comment: the first comment of the thread fixture.
+fn comment_story() -> Value {
+    fixture("stories_thread.json")["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["type"] == "comment")
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn a_comment_with_images_attaches_them_then_posts_the_text() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(uploaded("1200000000000071", "a.png"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/tasks/{TASK}/stories")))
+        .and(wiremock::matchers::body_json(
+            json!({ "data": { "text": "Look" } }),
+        ))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "data": comment_story() })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let images = [Upload::new("a.png", b"png".to_vec())];
+
+    let story = core::comment_with_images(&client(&server), TASK, "Look", &[], &images)
+        .await
+        .unwrap();
+
+    assert_eq!(story.unwrap().gid, comment_story()["gid"]);
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests[0].url.path(), "/attachments", "images first");
+}
+
+#[tokio::test]
+async fn only_images_post_no_comment() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(uploaded("1200000000000071", "a.png"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/tasks/{TASK}/stories")))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "data": comment_story() })))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let images = [Upload::new("a.png", b"png".to_vec())];
+
+    let story = core::comment_with_images(&client(&server), TASK, "", &[], &images)
+        .await
+        .unwrap();
+
+    assert!(story.is_none());
+}
+
+#[tokio::test]
+async fn a_refused_comment_after_its_images_counts_them_as_attached() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(uploaded("1200000000000071", "a.png"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/tasks/{TASK}/stories")))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let images = [
+        Upload::new("a.png", b"a".to_vec()),
+        Upload::new("b.png", b"b".to_vec()),
+    ];
+
+    let result = core::comment_with_images(&client(&server), TASK, "Look", &[], &images).await;
+
+    assert!(matches!(result, Err((2, _))), "{result:?}");
+}
