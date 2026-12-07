@@ -20,7 +20,7 @@ Paste an image into the comment or description editor. The image is uploaded to 
 - [x] T55: `asn attach` (F33a)
 - [x] T56: Images in the comment editor (F33b)
 - [x] T57: Paste a file path (F33c)
-- [ ] T58: `Ctrl-v` pastes from the clipboard (F33d)
+- [x] T58: `Ctrl-v` pastes from the clipboard (F33d)
 - [ ] T59: Images in descriptions (F33e)
 
 ### Checkpoint: images

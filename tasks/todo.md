@@ -63,15 +63,15 @@ Plan: [`plan.md`](plan.md). Spec: [`docs/SPEC-board.md`](../docs/SPEC-board.md) 
 
 ---
 
-### - [ ] T58: `Ctrl-v` pastes from the clipboard (F33d)
+### - [x] T58: `Ctrl-v` pastes from the clipboard (F33d)
 
 **Description:** Add `arboard`. `Ctrl-v` in the editor sends `ReadClipboard`: image files on the clipboard are read as in T57; otherwise the clipboard image is encoded as a PNG named `Pasted image.png`. The answer is `Msg::Pasted`, or a toast `No image on the clipboard`. The footer and key hints add `Ctrl-v image`.
 
 **Acceptance criteria:**
-- [ ] `Ctrl-v` in the editor sends `ReadClipboard` and doesn't page down.
-- [ ] RGBA clipboard data becomes a PNG that decodes to the same size.
-- [ ] The footer and hints include `Ctrl-v image`.
-- [ ] `tui.md` describes `Ctrl-v`.
+- [x] `Ctrl-v` in the editor sends `ReadClipboard` and doesn't page down.
+- [x] RGBA clipboard data becomes a PNG that decodes to the same size.
+- [x] The footer and hints include `Ctrl-v image`.
+- [x] `tui.md` describes `Ctrl-v`.
 
 **Verification:** `cargo test`, clippy, fmt.
 

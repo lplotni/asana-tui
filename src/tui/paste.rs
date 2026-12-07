@@ -1,5 +1,6 @@
-//! Pasted text that names image files (F33c): what a terminal pastes when a
-//! file is dragged onto it.
+//! Images to paste into the editor: from pasted text that names image
+//! files (F33c), as a terminal pastes a dragged file, and from the system
+//! clipboard (F33d).
 
 use std::path::Path;
 
@@ -42,6 +43,52 @@ pub fn read_images(paths: &[String]) -> Result<Vec<Upload>, Option<String>> {
             Ok(upload)
         })
         .collect()
+}
+
+/// The name a clipboard image is attached as.
+pub const CLIPBOARD_NAME: &str = "Pasted image.png";
+
+/// The images on the system clipboard: image files copied in a file
+/// manager, or else the clipboard's image, as a PNG. Blocks; run it off the
+/// event loop.
+pub fn clipboard_images() -> Result<Vec<Upload>, String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    let files = clipboard.get().file_list().unwrap_or_default();
+    if !files.is_empty() {
+        let paths: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+        if !paths.iter().all(|p| is_image_name(p)) {
+            return Err("Only image files can be pasted (asn attach takes any file)".into());
+        }
+        return read_images(&paths).map_err(|problem| {
+            problem.unwrap_or_else(|| "A copied file is no longer there".into())
+        });
+    }
+    match clipboard.get_image() {
+        Ok(image) => {
+            let bytes = png(image.width, image.height, &image.bytes)?;
+            Ok(vec![Upload::new(CLIPBOARD_NAME, bytes)])
+        }
+        Err(arboard::Error::ContentNotAvailable) => Err("No image on the clipboard".into()),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// RGBA pixels, `width` × `height`, as PNG bytes.
+fn png(width: usize, height: usize, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    let malformed = || "The clipboard's image is malformed".to_owned();
+    let (width, height) = (
+        u32::try_from(width).map_err(|_| malformed())?,
+        u32::try_from(height).map_err(|_| malformed())?,
+    );
+    let image = image::RgbaImage::from_raw(width, height, rgba.to_vec()).ok_or_else(malformed)?;
+    let mut bytes = Vec::new();
+    image
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(bytes)
 }
 
 /// `text` split at whitespace outside quotes, without the quotes and with
@@ -192,6 +239,26 @@ mod tests {
     }
 
     const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n rest of the file";
+
+    #[test]
+    fn rgba_pixels_become_a_png_of_the_same_size() {
+        let red_and_green = [255, 0, 0, 255, 0, 255, 0, 255];
+
+        let bytes = png(2, 1, &red_and_green).unwrap();
+
+        assert_eq!(
+            image::guess_format(&bytes).unwrap(),
+            image::ImageFormat::Png
+        );
+        let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), (2, 1));
+        assert_eq!(decoded.into_raw(), red_and_green);
+    }
+
+    #[test]
+    fn too_few_pixels_for_the_size_are_an_error() {
+        assert!(png(2, 2, &[0; 4]).is_err());
+    }
 
     #[test]
     fn image_files_are_read_with_their_names() {

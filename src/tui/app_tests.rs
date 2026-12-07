@@ -5174,3 +5174,21 @@ fn a_paste_into_the_mention_picker_goes_into_its_query() {
     assert_eq!(app.picker.as_ref().unwrap().query, "Ada");
     assert_eq!(editing(&app).unwrap().2, "");
 }
+
+// --- Clipboard (F33d) -----------------------------------------------------
+
+#[test]
+fn ctrl_v_in_the_editor_reads_the_clipboard_instead_of_paging() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "cHi");
+
+    let effects = ctrl(&mut app, 'v');
+
+    assert_eq!(
+        effects,
+        [Effect::ReadClipboard {
+            task_gid: "t0".into()
+        }]
+    );
+    assert_eq!(editing(&app).unwrap().2, "Hi");
+}

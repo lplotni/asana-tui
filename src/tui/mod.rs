@@ -404,6 +404,21 @@ fn run_effects(
                         },
                     }
                 }
+                Effect::ReadClipboard { task_gid } => {
+                    let read = tokio::task::spawn_blocking(paste::clipboard_images)
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()));
+                    let (images, problem) = match read {
+                        Ok(images) => (images, None),
+                        Err(problem) => (Vec::new(), Some(problem)),
+                    };
+                    Msg::Pasted {
+                        task_gid,
+                        images,
+                        text: String::new(),
+                        problem,
+                    }
+                }
                 Effect::UploadImages {
                     task_gid,
                     local_gid,

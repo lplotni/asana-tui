@@ -203,6 +203,7 @@ pub fn key_hints(app: &App) -> Vec<(String, &'static str)> {
         return vec![
             (lit("Ctrl-s"), editor.kind.verb()),
             (lit("Esc"), "cancel"),
+            (lit("Ctrl-v"), "paste image"),
             (lit("Ctrl-o"), "open in $EDITOR"),
         ];
     }
@@ -553,7 +554,7 @@ fn render_editor(frame: &mut Frame, over: Rect, editor: &Editor, app: &App, them
     let area = editor_area(over);
     let title = editor.kind.title(app.shown_task_name().unwrap_or("task"));
     let footer = format!(
-        " Ctrl-s {} · Esc cancel · Ctrl-o $EDITOR ",
+        " Ctrl-s {} · Esc cancel · Ctrl-v image · Ctrl-o $EDITOR ",
         editor.kind.verb()
     );
     let inner = draw_overlay(frame, area, &title, Some(&footer), theme);
@@ -2701,7 +2702,16 @@ mod tests {
 
         let hints: Vec<&str> = key_hints(&app).into_iter().map(|(_, what)| what).collect();
 
-        assert_eq!(hints, ["post", "cancel", "open in $EDITOR"]);
+        assert_eq!(hints, ["post", "cancel", "paste image", "open in $EDITOR"]);
+    }
+
+    #[test]
+    fn the_editor_footer_says_ctrl_v_pastes_an_image() {
+        let app = app_editing_a_comment("x");
+
+        let text = screen_text(&draw(&app, &terminal_theme()));
+
+        assert!(text.contains("Ctrl-v image"), "{text}");
     }
 
     #[test]

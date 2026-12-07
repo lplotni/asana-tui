@@ -293,6 +293,11 @@ pub enum Effect {
         paths: Vec<String>,
         text: String,
     },
+    /// Read the images on the system clipboard, then send [`Msg::Pasted`]
+    /// (F33d).
+    ReadClipboard {
+        task_gid: String,
+    },
     /// Upload the images of comment `local_gid` to the task, in order, then
     /// send [`Msg::ImagesUploaded`] (F33b).
     UploadImages {
@@ -2774,7 +2779,8 @@ impl App {
 
     /// A key in the editor overlay: `Ctrl-s` posts or saves, `Esc`/`Ctrl-c`
     /// cancel (a comment is kept as a draft), `Ctrl-o` continues in
-    /// `$EDITOR`; everything else edits the text.
+    /// `$EDITOR`, `Ctrl-v` pastes an image from the clipboard; everything
+    /// else edits the text.
     fn editor_key(&mut self, event: KeyEvent) -> Vec<Effect> {
         if event.kind == KeyEventKind::Release {
             return Vec::new();
@@ -2791,6 +2797,17 @@ impl App {
         if plain_at {
             self.picker = Some(Picker::mentions());
             return Vec::new();
+        }
+        if ctrl('v') {
+            // Pastes an image instead of paging down (PageDown still pages).
+            return self
+                .editor
+                .as_ref()
+                .map(|editor| Effect::ReadClipboard {
+                    task_gid: editor.task_gid.clone(),
+                })
+                .into_iter()
+                .collect();
         }
         let exit = if ctrl('s') {
             EditorExit::Save
