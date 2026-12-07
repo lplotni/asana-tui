@@ -1,29 +1,39 @@
-# Implementation Plan: instant new cards (F32)
+# Implementation Plan: pasting images (F33)
 
-Source of truth: [`docs/SPEC-board.md`](../docs/SPEC-board.md) F32. Tasks with acceptance criteria: [`todo.md`](todo.md). Earlier plans: [`v0.1/`](v0.1/plan.md), [`v0.2-v0.4/`](v0.2-v0.4/plan.md).
+Source of truth: [`docs/SPEC-board.md`](../docs/SPEC-board.md) F33, and [ADR-012](../docs/decisions/ADR-012-pasted-images-are-task-attachments.md). Tasks with acceptance criteria: [`todo.md`](todo.md). Earlier plans: [`v0.1/`](v0.1/plan.md), [`v0.2-v0.4/`](v0.2-v0.4/plan.md).
 
 ## Overview
 
-After `Tab q` and Enter in lanes, the card took about 5 s to appear: three writes in a row (create, top of the column, lane option), then a reload. F32a drops the third write by sending the lane's option with the create. F32b shows a local card at once and turns it into the real one when Asana confirms.
+Paste an image into the comment or description editor. The image is uploaded to the task (`POST /attachments`). A comment is posted after its images, and a description writes them inline as `<img data-asana-gid="…"/>`. Images come from a pasted file path (bracketed paste) or from the clipboard on `Ctrl-v` (`arboard`). The CLI comes first: `asn attach <task> <file>…`.
 
 ## Architecture Decisions
 
-- **The option goes in the create body** (`custom_fields`), not in a parallel write: one request fewer, and no half-made task when the field is refused.
-- **The local card lives in the board's own data** (`BoardView`), marked by its local GID (`local-N`). That's the convention comments being posted already use. No overlay is re-applied on each load: F30's stale-load rule already keeps loads that may predate the create off the screen, and the reload after the confirm brings the real card.
-- **Task keys check the selected card**, and a pending card isn't a selected task (`App::selected_card`), so no detail load or write can carry a local GID.
+- **The upload is one API call, `Client::upload_attachment`,** with the file as `api::attachments::Upload` (name and bytes, shared). It sends multipart through the client's `send`, so it gets the token, the 429 retry and error mapping, and its own 5-minute timeout. reqwest's `multipart` feature is needed; it's not a new crate.
+- **Labels work like mentions.** `[image: name]` in the text stands for an image, and `core::mention` gets the pure functions: naming a label, removing labels from comment text, and (F33e) `<img>` in rich text. What travels with editor text becomes one `Draft` (text, mentions, images), used for drafts, comments being posted, and `$EDITOR`.
+- **Comments upload, then post: two effects.** `UploadImages` → `ImagesUploaded` → the existing `PostComment`. The app knows which images were attached before a failure, so the draft drops their labels, and `core::comment` and the CLI stay as they are.
+- **Descriptions upload inside the save: one effect.** `core::set_notes` checks the description, uploads, then writes. A failure goes down the existing `NotesSaved` path, which keeps the text in the recovery file.
+- **Getting images is I/O, so it's an effect** (ADR-002): reading pasted files and reading the clipboard run in the event loop and come back as one `Msg::Pasted`. The app drops it if that editor is no longer open.
+- **Bracketed paste changes only the editor.** Elsewhere a paste is replayed key by key, as terminals sent it before.
 
 ## Task List
 
-- [x] T53: Send the lane's option with `POST /tasks` (F32a)
-- [x] T54: Show the new card at once, as `creating…` (F32b)
+- [ ] T55: `asn attach` (F33a)
+- [ ] T56: Images in the comment editor (F33b)
+- [ ] T57: Paste a file path (F33c)
+- [ ] T58: `Ctrl-v` pastes from the clipboard (F33d)
+- [ ] T59: Images in descriptions (F33e)
 
-### Checkpoint: instant
-- [x] fmt, clippy and tests pass
-- [x] Rex on the throwaway board: the card shows within 0.3 s of Enter, and `creating…` is gone within the confirm time plus a reload (97–108 ms; 4.0–5.2 s)
+### Checkpoint: images
+- [ ] fmt, clippy and tests pass
+- [ ] Docs: `cli.md`, `tui.md`, `asana-api.md` and the skill
+- [ ] Left to the user: I1 (`asn attach` on a throwaway task) and I2 (an inline image in a description)
 
 ## Risks and Mitigations
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Asana refuses `custom_fields` on create for a lane option | Med: a create in a lane fails | The options come from the project's own field settings, so they belong to the project. A refusal shows `Task not created`, and the name is kept. The throwaway board has no single-select field, so a real lanes board is the final check. |
-| A local GID reaches a write or a detail load | High | A pending card isn't a selected task; app tests press every task key on it. |
+| Asana wants the upload differently (field names, content type) | High: nothing attaches | The request follows Asana's reference and curl example; wiremock pins it. I1 is the live check. |
+| `<img>` between text lines is refused, or shows oddly | Med: descriptions with images don't save | The label sits on its own line, as the docs' example does. A refusal keeps the text in the recovery file. I2 is the live check. |
+| A retry after a partial failure attaches an image twice | Med | The draft drops the labels of attached images; app tests cover a failed image and a failed comment. |
+| Bracketed paste breaks pasting outside the editor | Med | Outside the editor a paste is replayed as keys; an app test pastes into the search. |
+| `arboard` doesn't build for a release target | Med | It's pure Rust on Linux (x11rb) and uses system frameworks on macOS. CI builds on macOS and Ubuntu, and each release target is built natively. |

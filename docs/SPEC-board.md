@@ -453,6 +453,87 @@ Asked for by the user on 2026-11-25: after `Tab q` and Enter in lanes, the card 
 
 **Measured (2026-11-25, throwaway board, columns, 3 runs):** the card was on screen 97–108 ms after Enter (mostly the capture's own time), and `creating…` was gone after 4.0–5.2 s (Asana's two writes). The throwaway board has no single-select field, so F32a is covered by the wiremock test only. Its first real run is the user's lanes board.
 
+## Feature Spec — Pasting images (F33)
+
+Asked for by the user on 2026-12-07: paste an image into the comment or description editor. Two limits shape it ([ADR-012](decisions/ADR-012-pasted-images-are-task-attachments.md)):
+- **A terminal pastes text only.** Cmd-V sends the clipboard's text to the app, and an image on the clipboard sends nothing. So `asn` gets images itself: from a pasted file path (dragging a file onto the terminal pastes its path), or from the system clipboard on `Ctrl-v`.
+- **Asana's API has no images inside comments.** Rich text allows `<img>` only in tasks and project briefs ([rich text](https://developers.asana.com/docs/rich-text)), and an upload's `parent` is a task, project or project brief, never a story. So an image pasted into a comment is uploaded to the task, next to the comment. In a description it can be inline.
+
+| Need | Endpoint | Notes |
+|---|---|---|
+| Upload | `POST /attachments`, `multipart/form-data` with `parent` (the task GID) and `file` | Asana's limit is 100 MB. It returns the attachment; `opt_fields` asks for `ATTACHMENT_FIELDS`. |
+| Inline image (F33e) | `<img data-asana-gid="ATTACHMENT_GID"/>` in `html_notes` | The image must be attached to the task first. |
+
+### F33a. `asn attach`
+
+- `asn attach <task-gid> <file>…` uploads each file to the task, in order, and prints each attachment's GID as soon as it's attached. Any type of file works; images are what the TUI pastes.
+- Every file is read before anything is uploaded. A missing or unreadable file, or one over 100 MB, attaches nothing: `asn` names the file on stderr and exits 1.
+- The first refusal stops the rest. The GIDs printed so far are attached, and the error goes to stderr (exit 1, or 2 for the token).
+- The file's content type comes from its extension: `png`, `jpg`/`jpeg`, `gif`, `webp` and `pdf` are named, anything else is `application/octet-stream`.
+- An upload may take up to 5 minutes (other requests give up after 30 s).
+- The Claude Code skill gets the command, e.g. for "attach this screenshot to the task".
+
+### F33b. Images in the comment editor
+
+- A pasted image (F33c, F33d) shows in the text as a label on its own line, `[image: Screenshot.png]`, at the cursor. The editor remembers which image each label stands for, as it does for `@Name` mentions. Deleting the label removes the image, and a label that was edited no longer counts.
+- The name is the file's name, or `Pasted image.png` from the clipboard. A name already used in the editor gets a number before its extension (`Pasted image 2.png`). Brackets in a name become parentheses, and control characters become spaces.
+- **`Ctrl-s` posts in two steps.** First the images whose labels are in the text are uploaded to the task, in the order of their labels. Then the text without the labels is posted as the comment. Lines that held only a label go, and the rest is trimmed. Mentions work as in F15.
+- **Only images:** when nothing is left without the labels, no comment is posted. The toast says `Image attached` (`2 images attached`).
+- **While uploading,** the comment shows at once, as today, without the labels, and the toast says `Attaching 2 images…`. When they're attached, the task's detail reloads so the attachments show.
+- **An image is refused:** nothing more is uploaded, and no comment is posted. The comment leaves the screen, and `c` reopens the text as a draft. The images already attached lose their labels in the draft, so posting again doesn't attach them twice; the rest keep theirs. The toast says `Image not attached: … (c reopens your text)`.
+- **The comment is refused after its images were attached:** as today (`Comment not posted: …`). The draft has no labels left, so posting it again attaches nothing twice.
+- Drafts (`Esc`) and `Ctrl-o` (`$EDITOR`) keep the images, as long as their labels are left intact.
+- Images are held in memory only, never written to disk. Each is at most 100 MB (Asana's limit).
+
+### F33c. Pasting a file path
+
+- The TUI turns on the terminal's bracketed paste, so a paste arrives as one piece instead of as typed keys. It's turned off wherever raw mode is restored (`$EDITOR`, exit).
+- **In the editor,** a paste of one or more paths to image files (`png`, `jpg`, `jpeg`, `gif`, `webp`) attaches those files (F33b). That's what a terminal pastes for a dragged file: `/Users/ada/Desktop/Screen\ Shot.png`, a quoted path, or a `file://` URL; several files are separated by spaces. Each file must exist, be readable, be at most 100 MB, and start like an image. Otherwise the paste goes in as text, and a file that exists but can't be used says why in a toast.
+- Any other paste in the editor goes in as text in one piece, line breaks included. An `@` in it doesn't open the mention picker.
+- **Outside the editor,** a paste is typed key by key, as before, so search, the `:` line, the new-task prompt and the pickers work as they did.
+
+### F33d. `Ctrl-v` pastes from the clipboard
+
+- In the editor, `Ctrl-v` reads the system clipboard with the `arboard` crate:
+  - files copied in Finder or a file manager are attached like a pasted path (F33c), if they're all images;
+  - otherwise an image on the clipboard (a screenshot taken to the clipboard, an image copied in a browser) is attached as a PNG named `Pasted image.png`.
+- With no image on the clipboard, the toast says `No image on the clipboard`. Text still pastes with the terminal's own paste.
+- `Ctrl-v` used to be the text area's page-down. `PageDown` still pages.
+- The clipboard is read off the event loop. It's the clipboard of the machine `asn` runs on, so over SSH it's the remote machine's.
+- The editor's footer and key hints add `Ctrl-v image`.
+
+### F33e. Images in descriptions
+
+- The description editor takes images the same way (F33b–F33d).
+- `Ctrl-s` checks that the description is unchanged on Asana (F29a), uploads the labelled images, then saves the description as rich text with each label replaced by `<img data-asana-gid="…"/>`, so the image is inline. The text around it is saved as written, and mentions as in F15.
+- A refusal at any step saves no description, and the text is kept in the recovery file, as a refused save does today. Images uploaded before the refusal stay attached to the task.
+- **Not kept through the next edit:** to the formatting guard (F4, F15), an inline image is formatting, as today. Editing such a description asks before dropping it, and a save without it leaves the image as an attachment. Keeping inline images needs I3.
+
+**Tests (F33):**
+- wiremock:
+  - the upload sends `parent`, the file name, its content type and its bytes, and returns the attachment;
+  - a 429 sends the file again;
+  - a description with an image checks the description, uploads, then writes `<img data-asana-gid>`; a conflict uploads nothing.
+- CLI: `asn --help` lists `attach`; a missing file exits 1 before any request; the skill's `asn attach` line matches the help.
+- Pure functions:
+  - removing labels from comment text;
+  - rich text with images and mentions;
+  - label names (numbering, brackets);
+  - reading pasted paths (escaped spaces, quotes, `file://`, several files, a non-image, a relative path).
+- App:
+  - a paste goes into the editor in one piece, without the picker;
+  - pasted images go in as labels on their own lines;
+  - `Ctrl-s` with images uploads, then posts the text without labels;
+  - only images: no comment, the detail reloads;
+  - a refused image or comment leaves a draft without the attached images;
+  - `Esc` and `Ctrl-o` keep the images;
+  - a pasted file read for an editor that has closed is dropped;
+  - `Ctrl-v` reads the clipboard;
+  - a description with images saves with them.
+- UI: the footer and the hints include `Ctrl-v image`.
+
+**Done when:** fmt, clippy and the tests pass. The live checks I1 and I2 are left to the user (they chose on 2026-12-07 to skip them while building).
+
 ## Tech Stack, Commands, Structure
 
 - **Stack:** unchanged (`ratatui`, `crossterm`, `tokio`, `reqwest`, `serde`, `clap`). **No new dependencies.**
@@ -566,6 +647,10 @@ Rendering asks for theme roles, never colors (F8). New theme roles are added onl
 
 - [x] **M1: Asana accepts a mention written as `<a data-asana-gid="GID"/>` in `html_text`/`html_notes`, keeps line breaks (`\n`) inside `<body>`, and notifies a mentioned person.** Test, before T14: `asn comment <task> -m $'Line one @<your-user-gid>\nLine two'` on a test task, then check it in the web app. Confirmed by the user (2026-11-17): the mention links and notifies, the line break is kept, and `&`/`<` show literally.
 
+- [ ] **I1: Asana accepts the upload as `asn` sends it** (`parent`, and `file` with a file name and content type). Test: `asn attach <task> shot.png` on a throwaway task, then check the web app. Not tried while building (the user's choice, 2026-12-07).
+- [ ] **I2: Asana accepts `<img data-asana-gid="…"/>` on its own line between lines of text in `html_notes`, and shows the image inline.** The docs say: "Use `<img data-asana-gid="1234" />` after attaching the image to the task." Test: paste an image into a description in the TUI, save, and check the web app.
+- [ ] **I3: What plain `notes` holds for an inline image.** Undocumented. Needed only to keep inline images through an edit (Not Doing).
+
 ## Not Doing (and Why)
 
 - **Stacked/list layout or a `v` toggle:** one renderer first. The sections → tasks model leaves room for one later.
@@ -592,6 +677,12 @@ Rendering asks for theme roles, never colors (F8). New theme roles are added onl
 - **(F28–F30) A request budget instead of an interval:** people think in seconds, and the cost per refresh is documented instead.
 - **(F28–F30) Refreshing boards that aren't on screen:** as today, only the board on screen polls.
 - **(F28–F30) `p` onto the board on screen, in F29:** Asana picks the section, so the card waits for the reload, as today.
+
+- **(F33) Images inside a comment:** Asana's API has none (rich text allows `<img>` in tasks and project briefs only).
+- **(F33) Keeping a description's inline images through an edit:** needs I3, and a reader for `<img>` like the one for mentions.
+- **(F33) A preview of a pasted image in the editor:** the label names it, and the task pane draws it once it's attached.
+- **(F33) `asn comment --attach`:** `asn attach`, then `asn comment`, does the same, and the CLI stays small.
+- **(F33) Files other than images in the editor:** `asn attach` takes any file.
 
 ## Findings from Use
 

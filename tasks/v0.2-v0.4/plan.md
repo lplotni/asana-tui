@@ -1,6 +1,6 @@
 # Implementation Plan: asn v0.2–v0.4 (boards, config, Claude Code skill, lanes, fresh boards)
 
-**Done.** Every phase shipped: v0.2.0 (boards), v0.3.0 (config file, completion animation, the Claude Code skill, lanes and fields) and v0.4.0 (fresh boards, released 2026-11-25). Archived here like [v0.1's](../v0.1/plan.md); a new feature starts a fresh `tasks/plan.md` and `tasks/todo.md`.
+**Done.** Every phase shipped: v0.2.0 (boards), v0.3.0 (config file, completion animation, the Claude Code skill, lanes and fields) v0.4.0 (fresh boards, released 2026-11-25) and v0.4.1 (instant new cards, F32). Archived here like [v0.1's](../v0.1/plan.md); a new feature starts a fresh `tasks/plan.md` and `tasks/todo.md`.
 
 Source of truth for behavior: [`docs/SPEC-board.md`](../../docs/SPEC-board.md) (F9–F17, F22–F31) and, for Phase 6, [`docs/SPEC-skill.md`](../../docs/SPEC-skill.md) (F18–F21). Tasks with full acceptance criteria are in [`todo.md`](todo.md).
 
@@ -375,3 +375,30 @@ F28 overturned the plan's main assumption. Asana's board list showed every write
 - Create in one request, at the bottom of the section instead of the top? Asked with the results (spec Open Question 2).
 - The release number: v0.4.0 is assumed (a new setting and new behaviour). Asked at T51.
 
+## Phase 9: Instant new cards (F32, v0.4.1)
+
+### Overview
+
+After `Tab q` and Enter in lanes, the card took about 5 s to appear: three writes in a row (create, top of the column, lane option), then a reload. F32a drops the third write by sending the lane's option with the create. F32b shows a local card at once and turns it into the real one when Asana confirms.
+
+### Architecture Decisions
+
+- **The option goes in the create body** (`custom_fields`), not in a parallel write: one request fewer, and no half-made task when the field is refused.
+- **The local card lives in the board's own data** (`BoardView`), marked by its local GID (`local-N`). That's the convention comments being posted already use. No overlay is re-applied on each load: F30's stale-load rule already keeps loads that may predate the create off the screen, and the reload after the confirm brings the real card.
+- **Task keys check the selected card**, and a pending card isn't a selected task (`App::selected_card`), so no detail load or write can carry a local GID.
+
+### Task List
+
+- [x] T53: Send the lane's option with `POST /tasks` (F32a)
+- [x] T54: Show the new card at once, as `creating…` (F32b)
+
+#### Checkpoint: instant
+- [x] fmt, clippy and tests pass
+- [x] Rex on the throwaway board: the card shows within 0.3 s of Enter, and `creating…` is gone within the confirm time plus a reload (97–108 ms; 4.0–5.2 s)
+
+### Risks and Mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Asana refuses `custom_fields` on create for a lane option | Med: a create in a lane fails | The options come from the project's own field settings, so they belong to the project. A refusal shows `Task not created`, and the name is kept. The throwaway board has no single-select field, so a real lanes board is the final check. |
+| A local GID reaches a write or a detail load | High | A pending card isn't a selected task; app tests press every task key on it. |

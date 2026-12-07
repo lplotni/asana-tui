@@ -15,3 +15,4 @@ Why `asn` is built the way it is. Each record keeps its context and the alternat
 | [009](ADR-009-tag-driven-release-and-homebrew-tap.md) | Releases are tag-driven, with the Homebrew formula in the repo |
 | [010](ADR-010-config-file-without-secrets.md) | A config file for settings; the token still never touches disk |
 | [011](ADR-011-refresh-every-few-seconds-while-in-front.md) | Refresh every few seconds while in front, once a minute behind; still no Events |
+| [012](ADR-012-pasted-images-are-task-attachments.md) | Pasted images are task attachments, inline only in descriptions |
