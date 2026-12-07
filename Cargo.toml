@@ -1,6 +1,6 @@
 [package]
 name = "asn"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 description = "Your Asana Inbox in the terminal, with vim keys and a scriptable CLI"
 license = "MIT"
