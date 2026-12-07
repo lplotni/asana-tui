@@ -18,7 +18,7 @@ Paste an image into the comment or description editor. The image is uploaded to 
 ## Task List
 
 - [x] T55: `asn attach` (F33a)
-- [ ] T56: Images in the comment editor (F33b)
+- [x] T56: Images in the comment editor (F33b)
 - [ ] T57: Paste a file path (F33c)
 - [ ] T58: `Ctrl-v` pastes from the clipboard (F33d)
 - [ ] T59: Images in descriptions (F33e)

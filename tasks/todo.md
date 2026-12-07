@@ -20,17 +20,17 @@ Plan: [`plan.md`](plan.md). Spec: [`docs/SPEC-board.md`](../docs/SPEC-board.md) 
 
 ---
 
-### - [ ] T56: Images in the comment editor (F33b)
+### - [x] T56: Images in the comment editor (F33b)
 
 **Description:** `core::mention` gets image labels: `Image { label, file }`, naming (`[image: name]`, numbered when taken, brackets replaced) and removing labels from comment text. `Draft { text, mentions, images }` replaces the `(String, Vec<Mention>)` pairs for drafts and comments being posted, and `$EDITOR` keeps the images. `Msg::Pasted` inserts images as labels on their own lines. `Ctrl-s` on a comment with images sends `UploadImages`. `ImagesUploaded` posts the text without labels (or, when nothing's left, toasts and reloads the detail), or on failure keeps a draft without the attached images.
 
 **Acceptance criteria:**
-- [ ] Pasted images go in as labels on their own lines, at the cursor; a used name gets a number.
-- [ ] `Ctrl-s` uploads the images whose labels are in the text, in label order, then posts the text without labels; the comment shows at once.
-- [ ] Only images: no comment, the toast says `Image attached`, and the detail reloads.
-- [ ] A refused image or comment leaves the comment off screen and a draft without the attached images' labels.
-- [ ] `Esc` and `Ctrl-o` keep the images; a deleted label drops its image.
-- [ ] A paste for an editor that has closed, or is on another task, is dropped.
+- [x] Pasted images go in as labels on their own lines, at the cursor; a used name gets a number.
+- [x] `Ctrl-s` uploads the images whose labels are in the text, in label order, then posts the text without labels; the comment shows at once.
+- [x] Only images: no comment, the toast says `Image attached`, and the detail reloads.
+- [x] A refused image or comment leaves the comment off screen and a draft without the attached images' labels.
+- [x] `Esc` and `Ctrl-o` keep the images; a deleted label drops its image.
+- [x] A paste for an editor that has closed, or is on another task, is dropped.
 
 **Verification:** `cargo test` (pure functions, app tests), clippy, fmt.
 

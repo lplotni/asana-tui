@@ -259,6 +259,7 @@ fn run_effects(
                 | Effect::SetCompleted { .. }
                 | Effect::Assign { .. }
                 | Effect::PostComment { .. }
+                | Effect::UploadImages { .. }
                 | Effect::AddToProject { .. }
                 | Effect::MoveToSection { .. }
                 | Effect::SetField { .. }
@@ -375,6 +376,23 @@ fn run_effects(
                         task_gid,
                         local_gid,
                         result,
+                    }
+                }
+                Effect::UploadImages {
+                    task_gid,
+                    local_gid,
+                    images,
+                } => {
+                    let (attached, error) =
+                        match core::attach_all(&client, &task_gid, &images).await {
+                            Ok(attachments) => (attachments.len(), None),
+                            Err((attached, err)) => (attached, Some(err.to_string())),
+                        };
+                    Msg::ImagesUploaded {
+                        task_gid,
+                        local_gid,
+                        attached,
+                        error,
                     }
                 }
                 // Needs the terminal; handled by the event loop.

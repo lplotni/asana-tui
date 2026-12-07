@@ -120,6 +120,23 @@ pub async fn attach(
     client.upload_attachment(task_gid, file).await
 }
 
+/// Uploads `files` to the task in order and returns the attachments. The
+/// first refusal stops the rest; it comes with how many were attached.
+pub async fn attach_all(
+    client: &Client,
+    task_gid: &str,
+    files: &[Upload],
+) -> Result<Vec<Attachment>, (usize, ApiError)> {
+    let mut attached = Vec::with_capacity(files.len());
+    for file in files {
+        match attach(client, task_gid, file).await {
+            Ok(attachment) => attached.push(attachment),
+            Err(err) => return Err((attached.len(), err)),
+        }
+    }
+    Ok(attached)
+}
+
 /// People, projects and tasks matching `query`, in that order, to
 /// @-mention: three typeahead searches at the same time.
 pub async fn search_mentions(

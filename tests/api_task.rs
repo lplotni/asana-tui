@@ -607,3 +607,66 @@ async fn a_refused_upload_is_an_error() {
         "{result:?}"
     );
 }
+
+#[tokio::test]
+async fn attach_all_stops_at_the_first_refusal_and_counts_what_was_attached() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .and(body_string_contains("filename=\"b.png\""))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(json!({ "errors": [{ "message": "file: too large" }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(uploaded("1200000000000071", "a.png"))
+        .with_priority(10)
+        .mount(&server)
+        .await;
+    let files = [
+        Upload::new("a.png", b"a".to_vec()),
+        Upload::new("b.png", b"b".to_vec()),
+        Upload::new("c.png", b"c".to_vec()),
+    ];
+
+    let result = core::attach_all(&client(&server), TASK, &files).await;
+
+    let Err((attached, err)) = result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(attached, 1);
+    assert!(err.to_string().contains("file: too large"), "{err}");
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 2, "c.png isn't sent after b.png's refusal");
+}
+
+#[tokio::test]
+async fn attach_all_returns_every_attachment_in_order() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .and(body_string_contains("filename=\"b.png\""))
+        .respond_with(uploaded("1200000000000072", "b.png"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(uploaded("1200000000000071", "a.png"))
+        .with_priority(10)
+        .mount(&server)
+        .await;
+    let files = [
+        Upload::new("a.png", b"a".to_vec()),
+        Upload::new("b.png", b"b".to_vec()),
+    ];
+
+    let attached = core::attach_all(&client(&server), TASK, &files)
+        .await
+        .unwrap();
+
+    let gids: Vec<&str> = attached.iter().map(|a| a.gid.as_str()).collect();
+    assert_eq!(gids, ["1200000000000071", "1200000000000072"]);
+}

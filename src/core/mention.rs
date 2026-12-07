@@ -1,6 +1,9 @@
 //! @-mentions: Asana stores them as rich text, `<a data-asana-gid="GID"/>`
 //! inside `<body>`. Written text keeps them as `@Label`; this turns that
-//! text into what Asana expects.
+//! text into what Asana expects. Pasted images are labels in written text
+//! too, `[image: name]` (F33).
+
+use crate::api::attachments::Upload;
 
 /// An `@Label` in written text that stands for an Asana user, task or
 /// project.
@@ -9,6 +12,74 @@ pub struct Mention {
     /// As written, including the `@`: "@Ada Lovelace".
     pub label: String,
     pub gid: String,
+}
+
+/// An image pasted into written text, which shows it as its label (F33).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    /// As written: "[image: Screenshot.png]".
+    pub label: String,
+    /// What's uploaded, named as the label says.
+    pub file: Upload,
+}
+
+/// `file` as an image whose label isn't one of `taken`'s. Brackets in its
+/// name become parentheses and control characters spaces, so the label
+/// stays one piece; a name in use gets a number before its extension.
+pub fn image(mut file: Upload, taken: &[Image]) -> Image {
+    let name: String = file
+        .name
+        .chars()
+        .map(|c| match c {
+            '[' => '(',
+            ']' => ')',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, Some(extension)),
+        _ => (name.as_str(), None),
+    };
+    let numbered = |n: u32| match (n, extension) {
+        (1, _) => name.clone(),
+        (n, Some(extension)) => format!("{stem} {n}.{extension}"),
+        (n, None) => format!("{stem} {n}"),
+    };
+    let label = |name: &str| format!("[image: {name}]");
+    file.name = (1..)
+        .map(numbered)
+        .find(|name| !taken.iter().any(|t| t.label == label(name)))
+        .expect("some number is free");
+    Image {
+        label: label(&file.name),
+        file,
+    }
+}
+
+/// The images whose labels are in `text`, in the order the labels appear.
+pub fn images_in(text: &str, images: &[Image]) -> Vec<Image> {
+    let mut found: Vec<(usize, &Image)> = images
+        .iter()
+        .filter_map(|image| text.find(&image.label).map(|at| (at, image)))
+        .collect();
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, image)| image.clone()).collect()
+}
+
+/// `text` without the labels of `images`: a line they leave blank goes,
+/// and the rest is trimmed.
+pub fn without_images(text: &str, images: &[Image]) -> String {
+    let lines: Vec<String> = text
+        .split('\n')
+        .filter_map(|line| {
+            let rest = images.iter().fold(line.to_owned(), |rest, image| {
+                rest.replace(&image.label, "")
+            });
+            (rest == line || !rest.trim().is_empty()).then_some(rest)
+        })
+        .collect();
+    lines.join("\n").trim().to_owned()
 }
 
 /// The fewest digits after `@` that count as a GID in typed text, so "@3pm"
@@ -370,5 +441,92 @@ mod tests {
     #[test]
     fn short_numbers_and_emails_are_not_mentions() {
         assert_eq!(gid_mentions("meet @3pm or mail a@1200000000000011.com"), []);
+    }
+
+    // --- Images (F33) ------------------------------------------------------
+
+    fn pasted(name: &str) -> Upload {
+        Upload::new(name, b"png".to_vec())
+    }
+
+    fn labels(images: &[Image]) -> Vec<&str> {
+        images.iter().map(|i| i.label.as_str()).collect()
+    }
+
+    #[test]
+    fn an_image_is_labelled_by_its_name() {
+        let image = image(pasted("Screenshot.png"), &[]);
+
+        assert_eq!(image.label, "[image: Screenshot.png]");
+        assert_eq!(image.file.name, "Screenshot.png");
+    }
+
+    #[test]
+    fn a_name_in_use_gets_a_number_before_its_extension() {
+        let first = image(pasted("Pasted image.png"), &[]);
+        let second = image(pasted("Pasted image.png"), std::slice::from_ref(&first));
+        let third = image(pasted("Pasted image.png"), &[first, second.clone()]);
+
+        assert_eq!(second.label, "[image: Pasted image 2.png]");
+        assert_eq!(second.file.name, "Pasted image 2.png");
+        assert_eq!(third.file.name, "Pasted image 3.png");
+    }
+
+    #[test]
+    fn a_name_without_an_extension_is_numbered_at_its_end() {
+        let first = image(pasted("README"), &[]);
+
+        assert_eq!(image(pasted("README"), &[first]).file.name, "README 2");
+    }
+
+    #[test]
+    fn brackets_and_control_characters_in_a_name_are_replaced() {
+        let image = image(pasted("a[b]\nc\td.png"), &[]);
+
+        assert_eq!(image.file.name, "a(b) c d.png");
+        assert_eq!(image.label, "[image: a(b) c d.png]");
+    }
+
+    #[test]
+    fn images_in_lists_the_labelled_images_in_text_order() {
+        let a = image(pasted("a.png"), &[]);
+        let b = image(pasted("b.png"), &[]);
+        let gone = image(pasted("gone.png"), &[]);
+        let text = "First\n[image: b.png]\nthen\n[image: a.png]";
+
+        let found = images_in(text, &[a, b, gone]);
+
+        assert_eq!(labels(&found), ["[image: b.png]", "[image: a.png]"]);
+    }
+
+    #[test]
+    fn an_edited_label_no_longer_counts() {
+        let a = image(pasted("a.png"), &[]);
+
+        assert!(images_in("[image: a.pn]", &[a]).is_empty());
+    }
+
+    #[test]
+    fn without_images_drops_the_lines_of_labels_and_trims() {
+        let a = image(pasted("a.png"), &[]);
+        let b = image(pasted("b.png"), &[]);
+        let text = "Look at this:\n[image: a.png]\n[image: b.png]\nand this\n";
+
+        assert_eq!(without_images(text, &[a, b]), "Look at this:\nand this");
+    }
+
+    #[test]
+    fn without_images_keeps_other_labels_and_text_on_a_labels_line() {
+        let a = image(pasted("a.png"), &[]);
+        let text = "see [image: a.png] here\n[image: b.png]";
+
+        assert_eq!(without_images(text, &[a]), "see  here\n[image: b.png]");
+    }
+
+    #[test]
+    fn only_labels_leave_nothing() {
+        let a = image(pasted("a.png"), &[]);
+
+        assert_eq!(without_images("\n[image: a.png]\n", &[a]), "");
     }
 }

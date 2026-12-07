@@ -4835,3 +4835,268 @@ fn two_creates_in_a_row_both_show_and_are_confirmed_apart() {
     assert_eq!(tasks[1].gid, "901");
     assert_eq!(selected_card(&app), Some(second.as_str()));
 }
+
+// --- Pasted images (F33b) ------------------------------------------------
+
+fn png(name: &str) -> crate::api::attachments::Upload {
+    crate::api::attachments::Upload::new(name, b"png".to_vec())
+}
+
+/// Images read for the editor on `task_gid`, as the event loop sends them.
+fn paste(app: &mut App, task_gid: &str, names: &[&str]) -> Vec<Effect> {
+    app.update(Msg::Pasted {
+        task_gid: task_gid.into(),
+        images: names.iter().map(|n| png(n)).collect(),
+    })
+}
+
+fn uploaded(app: &mut App, attached: usize, error: Option<&str>) -> Vec<Effect> {
+    app.update(Msg::ImagesUploaded {
+        task_gid: "t0".into(),
+        local_gid: "local-1".into(),
+        attached,
+        error: error.map(str::to_owned),
+    })
+}
+
+#[test]
+fn pasted_images_go_in_as_labels_on_their_own_lines() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "cLook");
+
+    paste(&mut app, "t0", &["a.png", "b.png"]);
+    keys(&mut app, "done");
+
+    assert_eq!(
+        editing(&app).unwrap().2,
+        "Look\n[image: a.png]\n[image: b.png]\ndone"
+    );
+}
+
+#[test]
+fn a_pasted_name_in_use_gets_a_number() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "c");
+
+    paste(&mut app, "t0", &["Pasted image.png"]);
+    paste(&mut app, "t0", &["Pasted image.png"]);
+
+    assert_eq!(
+        editing(&app).unwrap().2,
+        "[image: Pasted image.png]\n[image: Pasted image 2.png]\n"
+    );
+}
+
+#[test]
+fn a_paste_for_an_editor_that_closed_or_moved_on_is_dropped() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "cHi");
+
+    paste(&mut app, "t1", &["a.png"]);
+    assert_eq!(editing(&app).unwrap().2, "Hi");
+
+    ctrl(&mut app, 's');
+    let effects = paste(&mut app, "t0", &["a.png"]);
+    assert!(effects.is_empty());
+    assert!(app.editor.is_none());
+}
+
+#[test]
+fn ctrl_s_uploads_the_images_first_and_shows_the_comment_at_once() {
+    let mut app = loaded(3, 10);
+    loaded_detail(&mut app, "t0");
+    keys(&mut app, "cLook");
+    paste(&mut app, "t0", &["a.png"]);
+
+    let effects = ctrl(&mut app, 's');
+
+    assert_eq!(
+        effects,
+        [Effect::UploadImages {
+            task_gid: "t0".into(),
+            local_gid: "local-1".into(),
+            images: vec![png("a.png")],
+        }]
+    );
+    assert_eq!(
+        comments_of(&app, "t0").last().unwrap(),
+        &("local-1".to_string(), "Look".to_string())
+    );
+    assert_eq!(app.toast.as_ref().unwrap().text, "Attaching image…");
+}
+
+#[test]
+fn only_labelled_images_go_in_label_order_even_through_the_external_editor() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "c");
+    paste(&mut app, "t0", &["a.png", "b.png", "c.png"]);
+    ctrl(&mut app, 'o');
+
+    let effects = app.update(Msg::Written {
+        kind: EditorKind::Comment,
+        task_gid: "t0".into(),
+        text: Some("Hi\n[image: c.png]\n[image: a.png]\n".into()),
+    });
+
+    assert_eq!(
+        effects,
+        [Effect::UploadImages {
+            task_gid: "t0".into(),
+            local_gid: "local-1".into(),
+            images: vec![png("c.png"), png("a.png")],
+        }]
+    );
+}
+
+#[test]
+fn once_the_images_are_attached_the_text_without_labels_is_posted() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "cLook");
+    paste(&mut app, "t0", &["a.png"]);
+    ctrl(&mut app, 's');
+
+    let effects = uploaded(&mut app, 1, None);
+
+    assert_eq!(
+        effects,
+        [
+            Effect::PostComment {
+                task_gid: "t0".into(),
+                local_gid: "local-1".into(),
+                text: "Look".into(),
+                mentions: vec![],
+            },
+            Effect::LoadDetail { gid: "t0".into() },
+        ]
+    );
+}
+
+#[test]
+fn only_images_attach_without_a_comment() {
+    let mut app = loaded(3, 10);
+    loaded_detail(&mut app, "t0");
+    let before = comments_of(&app, "t0").len();
+    keys(&mut app, "c");
+    paste(&mut app, "t0", &["a.png", "b.png"]);
+    ctrl(&mut app, 's');
+    assert_eq!(comments_of(&app, "t0").len(), before, "no comment to show");
+
+    let effects = uploaded(&mut app, 2, None);
+
+    assert!(effects.contains(&Effect::LoadDetail { gid: "t0".into() }));
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::PostComment { .. }))
+    );
+    assert_eq!(app.toast.as_ref().unwrap().text, "2 images attached");
+}
+
+#[test]
+fn a_refused_image_leaves_a_draft_without_the_images_already_attached() {
+    let mut app = loaded(3, 10);
+    loaded_detail(&mut app, "t0");
+    let before = comments_of(&app, "t0").len();
+    keys(&mut app, "cLook");
+    paste(&mut app, "t0", &["a.png", "b.png"]);
+    ctrl(&mut app, 's');
+
+    let effects = uploaded(&mut app, 1, Some("file: too large"));
+
+    assert!(effects.is_empty());
+    assert_eq!(comments_of(&app, "t0").len(), before);
+    let toast = app.toast.as_ref().unwrap();
+    assert!(toast.is_error);
+    assert_eq!(
+        toast.text,
+        "Image not attached: file: too large (c reopens your text)"
+    );
+    keys(&mut app, "c");
+    assert_eq!(editing(&app).unwrap().2, "Look\n[image: b.png]");
+    assert_eq!(
+        ctrl(&mut app, 's'),
+        [Effect::UploadImages {
+            task_gid: "t0".into(),
+            local_gid: "local-2".into(),
+            images: vec![png("b.png")],
+        }]
+    );
+}
+
+#[test]
+fn a_refused_comment_after_its_images_leaves_a_draft_without_labels() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "cLook");
+    paste(&mut app, "t0", &["a.png"]);
+    ctrl(&mut app, 's');
+    uploaded(&mut app, 1, None);
+
+    app.update(Msg::CommentPosted {
+        task_gid: "t0".into(),
+        local_gid: "local-1".into(),
+        result: Err("timed out".into()),
+    });
+
+    keys(&mut app, "c");
+    assert_eq!(editing(&app).unwrap().2, "Look");
+    assert_eq!(
+        ctrl(&mut app, 's'),
+        [Effect::PostComment {
+            task_gid: "t0".into(),
+            local_gid: "local-2".into(),
+            text: "Look".into(),
+            mentions: vec![],
+        }]
+    );
+}
+
+#[test]
+fn a_cancelled_comment_keeps_its_images_in_the_draft() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "cLook");
+    paste(&mut app, "t0", &["a.png"]);
+    key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    keys(&mut app, "c");
+
+    let effects = ctrl(&mut app, 's');
+
+    assert_eq!(
+        effects,
+        [Effect::UploadImages {
+            task_gid: "t0".into(),
+            local_gid: "local-1".into(),
+            images: vec![png("a.png")],
+        }]
+    );
+}
+
+#[test]
+fn a_deleted_label_drops_its_image() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "cLook");
+    paste(&mut app, "t0", &["a.png"]);
+    // The label, and the line breaks before and after it.
+    for _ in 0.."\n[image: a.png]\n".len() {
+        key(&mut app, KeyCode::Backspace, KeyModifiers::NONE);
+    }
+    assert_eq!(editing(&app).unwrap().2, "Look");
+
+    let effects = ctrl(&mut app, 's');
+
+    assert!(
+        matches!(&effects[..], [Effect::PostComment { text, .. }] if text == "Look"),
+        "{effects:?}"
+    );
+}
+
+#[test]
+fn images_go_into_comments_only_until_descriptions_take_them() {
+    let mut app = loaded(3, 10);
+    with_notes(&mut app, "Old text", "<body>Old text</body>");
+    tab_e(&mut app);
+
+    paste(&mut app, "t0", &["a.png"]);
+
+    assert_eq!(editing(&app).unwrap().2, "Old text");
+    assert!(app.toast.is_some());
+}
