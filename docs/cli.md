@@ -2,7 +2,7 @@
 
 [asn](../README.md) › CLI
 
-Every action in the TUI is also a command, for scripts. The CLI is deliberately small: it covers the same use cases (`init`, `inbox`, `read`, `task`, `comment`, `desc`, `project add`, `project new`, `board`) and nothing more. For full access to the Asana API from the command line, use [Asana's own CLI](https://developers.asana.com/docs/asana-cli) (`npm install --global @asana-api/cli`).
+Every action in the TUI is also a command, for scripts. The CLI is deliberately small: it covers the same use cases (`init`, `inbox`, `read`, `task`, `comment`, `attach`, `desc`, `project add`, `project new`, `board`) and nothing more. For full access to the Asana API from the command line, use [Asana's own CLI](https://developers.asana.com/docs/asana-cli) (`npm install --global @asana-api/cli`).
 
 ```sh
 asn inbox --unread                      # gid, unread marker, time, actor, action, task (tab-separated)
@@ -16,6 +16,7 @@ asn task assign <task-gid> "Ada Lovelace"   # a name, a user gid or email, `me`,
 asn task field <task-gid> Initiative Checkout   # set a single-select field (or `none` to clear it); prints "Initiative: Checkout"
 asn comment <task-gid> -m 'Ship it'      # or `-` for stdin, or no text to open $EDITOR; prints the comment's gid
 asn comment <task-gid> -m 'Thanks @1200000000000011'   # @<gid> mentions that person, task or project
+asn attach <task-gid> shot.png log.txt  # upload files to the task (100 MB each at most); prints each attachment's gid
 asn users ada                           # people in the workspace: gid and name (tab-separated)
 asn projects web                        # projects in the workspace: gid and name (tab-separated)
 asn project add <task-gid> Ops [--section "In Review"]       # keeps the task's other projects; prints where it landed

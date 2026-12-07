@@ -4,7 +4,7 @@ pub mod lanes;
 pub mod mention;
 pub mod resolve;
 
-use crate::api::attachments::Attachment;
+use crate::api::attachments::{Attachment, Upload};
 use crate::api::notifications::{MARK_BATCH, Notification};
 use crate::api::projects::{BoardTask, SelectField, SelectOption};
 use crate::api::search::FoundTask;
@@ -109,6 +109,15 @@ pub async fn comment(
         Some(html) => client.add_comment(task_gid, Text::Rich(&html)).await,
         None => client.add_comment(task_gid, Text::Plain(text)).await,
     }
+}
+
+/// Uploads `file` to the task as an attachment and returns it.
+pub async fn attach(
+    client: &Client,
+    task_gid: &str,
+    file: &Upload,
+) -> Result<Attachment, ApiError> {
+    client.upload_attachment(task_gid, file).await
 }
 
 /// People, projects and tasks matching `query`, in that order, to

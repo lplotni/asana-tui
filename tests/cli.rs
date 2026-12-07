@@ -22,7 +22,7 @@ fn help_lists_every_subcommand_from_the_spec() {
 
     assert!(output.status.success());
     for sub in [
-        "inbox", "read", "task", "comment", "desc", "project", "search", "board", "users",
+        "inbox", "read", "task", "comment", "desc", "attach", "project", "search", "board", "users",
     ] {
         assert!(help.contains(sub), "missing `{sub}` in help:\n{help}");
     }
@@ -356,4 +356,33 @@ fn a_subcommand_without_a_config_file_never_prompts() {
     assert!(stderr(&output).contains("run asn init"));
     assert!(output.stdout.is_empty(), "it prompted");
     assert!(!home.join(".config").exists(), "it wrote something");
+}
+
+#[test]
+fn attach_takes_a_task_and_files() {
+    let output = asn(&["attach", "--help"], &[]);
+    let help = String::from_utf8_lossy(&output.stdout);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(help.contains("TASK_GID"), "{help}");
+    assert!(help.contains("FILE"), "{help}");
+}
+
+#[test]
+fn attach_with_a_missing_file_exits_1_naming_it_before_any_request() {
+    // The token is fake: reaching Asana would exit 2.
+    let output = asn(
+        &["attach", "1200000000000031", "no-such-shot.png"],
+        &[
+            ("ASANA_TOKEN", "secret-pat"),
+            ("ASANA_WORKSPACE", "1234567890123456"),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("no-such-shot.png"),
+        "{}",
+        stderr(&output)
+    );
 }

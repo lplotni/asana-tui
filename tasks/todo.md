@@ -2,15 +2,15 @@
 
 Plan: [`plan.md`](plan.md). Spec: [`docs/SPEC-board.md`](../docs/SPEC-board.md) F33.
 
-### - [ ] T55: `asn attach` (F33a)
+### - [x] T55: `asn attach` (F33a)
 
 **Description:** `api::attachments` gets `Upload` (name and bytes), `MAX_UPLOAD_BYTES` (100 MB) and `Client::upload_attachment(parent, &Upload)`: a multipart `POST /attachments` with `parent` and `file` (file name, content type from the extension), sent through `send` with a 5-minute timeout. `core::attach` wraps it. `asn attach <TASK_GID> <FILE>…` reads every file first, then uploads them in order and prints each attachment's GID.
 
 **Acceptance criteria:**
-- [ ] The request is multipart with `parent`, the file name, its content type and bytes, and asks for `ATTACHMENT_FIELDS`; the attachment comes back.
-- [ ] A 429 sends the file again.
-- [ ] A missing file or one over 100 MB exits 1, naming it, before any request.
-- [ ] `asn --help` lists `attach`; `cli.md`, `asana-api.md` and the skill describe it, and `tests/skill.rs` passes.
+- [x] The request is multipart with `parent`, the file name, its content type and bytes, and asks for `ATTACHMENT_FIELDS`; the attachment comes back.
+- [x] A 429 sends the file again.
+- [x] A missing file or one over 100 MB exits 1, naming it, before any request.
+- [x] `asn --help` lists `attach`; `cli.md`, `asana-api.md` and the skill describe it, and `tests/skill.rs` passes.
 
 **Verification:** `cargo test` (wiremock, CLI), clippy, fmt.
 

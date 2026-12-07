@@ -1,12 +1,14 @@
 //! `core::task_detail` against a fake Asana serving the task fixtures.
 
-use asn::api::Client;
-use asn::api::attachments::ATTACHMENT_FIELDS;
+use asn::api::attachments::{ATTACHMENT_FIELDS, Upload};
 use asn::api::tasks::{STORY_FIELDS, TASK_FIELDS};
+use asn::api::{ApiError, Client};
 use asn::config::Token;
 use asn::core;
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+use wiremock::matchers::{
+    body_string_contains, header_regex, method, path, query_param, query_param_is_missing,
+};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const TASK: &str = "1200000000000031";
@@ -516,4 +518,92 @@ async fn unassigning_sends_null() {
     let assignee = core::assign(&client(&server), TASK, None).await.unwrap();
 
     assert_eq!(assignee, None);
+}
+
+/// Asana's answer to an upload: the new attachment.
+fn uploaded(gid: &str, name: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({ "data": {
+        "gid": gid,
+        "name": name,
+        "resource_subtype": "asana",
+        "size": 14,
+        "download_url": "https://files.example/shot.png",
+    } }))
+}
+
+#[tokio::test]
+async fn attach_uploads_the_file_to_the_task_and_returns_the_attachment() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .and(query_param("opt_fields", ATTACHMENT_FIELDS))
+        .and(header_regex(
+            "content-type",
+            "^multipart/form-data; boundary=",
+        ))
+        .and(body_string_contains(format!(
+            "name=\"parent\"\r\n\r\n{TASK}\r\n"
+        )))
+        .and(body_string_contains("name=\"file\"; filename=\"shot.png\""))
+        .and(body_string_contains("image/png"))
+        .and(body_string_contains("fake png bytes"))
+        .respond_with(uploaded("1200000000000071", "shot.png"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let file = Upload::new("shot.png", b"fake png bytes".to_vec());
+
+    let attachment = core::attach(&client(&server), TASK, &file).await.unwrap();
+
+    assert_eq!(attachment.gid, "1200000000000071");
+    assert_eq!(attachment.name, "shot.png");
+}
+
+#[tokio::test]
+async fn attach_sends_the_file_again_after_a_rate_limit() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(uploaded("1200000000000071", "shot.png"))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    let file = Upload::new("shot.png", b"fake png bytes".to_vec());
+
+    let attachment = core::attach(&client(&server), TASK, &file).await.unwrap();
+
+    assert_eq!(attachment.gid, "1200000000000071");
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert!(String::from_utf8_lossy(&request.body).contains("fake png bytes"));
+    }
+}
+
+#[tokio::test]
+async fn a_refused_upload_is_an_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/attachments"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(json!({ "errors": [{ "message": "file: Missing input" }] })),
+        )
+        .mount(&server)
+        .await;
+    let file = Upload::new("shot.png", b"fake png bytes".to_vec());
+
+    let result = core::attach(&client(&server), TASK, &file).await;
+
+    assert!(
+        matches!(&result, Err(ApiError::Status { status: 400, message }) if message == "file: Missing input"),
+        "{result:?}"
+    );
 }

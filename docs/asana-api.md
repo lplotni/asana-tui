@@ -11,7 +11,7 @@
 | Task, description, completion, assignee | `GET /tasks/{task}`, `PUT /tasks/{task}` |
 | Comments and reactions | `GET /tasks/{task}/stories`, `POST /tasks/{task}/stories` (`html_text` when there's an @-mention, as for descriptions with `html_notes`) |
 | People (`asn users`, @-mentions, names in `asn task assign`) | `GET /workspaces/{workspace}/typeahead?resource_type=user` |
-| Attachments | `GET /attachments?parent={task}` |
+| Attachments | `GET /attachments?parent={task}`; uploads (`asn attach`, pasted images) are `POST /attachments`, `multipart/form-data` with `parent` and `file` |
 | Task search (`S`, `asn search`) | `GET /workspaces/{workspace}/tasks/search`, or `GET /workspaces/{workspace}/typeahead?resource_type=task` with `ASN_SEARCH=typeahead` |
 | Add to project | `GET /workspaces/{workspace}/typeahead`, `GET /projects/{project}/sections`, `POST /tasks/{task}/addProject` |
 | Move to a section | `GET /projects/{project}/sections`, `POST /sections/{section}/addTask` |
@@ -33,4 +33,5 @@ These come from Asana's public API (most from the [Notifications API](https://fo
 - **Some tasks' comments can't be loaded.** For some tasks (likely those with replies to comments), Asana refuses the comment list with "unsupported parent in the public API: CommentStory". `asn` still shows the rest of the task and says why the comments are missing; read them on the web.
 - **Task search needs a paid plan.** On other plans Asana answers 402; set `ASN_SEARCH=typeahead` to search task names instead. Results are the 50 most relevant, and new or renamed tasks can take up to a minute to become searchable.
 - **Boards show open, top-level tasks only.** Completed tasks and subtasks aren't on the board, and cards can't be reordered within a column; `m` moves them between sections.
+- **No images inside comments.** Asana's rich text allows inline images in task descriptions only. An image pasted into a comment is attached to the task, next to the comment.
 - **Image links expire.** An attachment's `download_url` works for a short time only; if an image fails after the task was open a while, refresh (`R`).

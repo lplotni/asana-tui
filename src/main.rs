@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use asn::api::attachments::Upload;
 use asn::api::{ASANA_API_URL, ApiError, Client};
 use asn::cli::inbox;
 use asn::config;
@@ -91,6 +92,14 @@ enum Command {
         /// Overwrite rich-text descriptions without asking
         #[arg(long)]
         force: bool,
+    },
+    /// Attach files to a task (prints each attachment's gid)
+    Attach {
+        #[arg(value_name = "TASK_GID")]
+        gid: String,
+        /// Files to upload, each at most 100 MB
+        #[arg(required = true, value_name = "FILE")]
+        files: Vec<std::path::PathBuf>,
     },
     /// Find tasks in the workspace (ASN_SEARCH picks the API)
     Search {
@@ -390,6 +399,21 @@ async fn main() -> ExitCode {
                 }
                 Err(err) => fail(&err, err.exit_code()),
             }
+        }
+        Some(Command::Attach { gid, files }) => {
+            // Every file is read before anything is uploaded (F33a).
+            let uploads: Result<Vec<Upload>, _> = files.iter().map(|f| Upload::read(f)).collect();
+            let uploads = match uploads {
+                Ok(uploads) => uploads,
+                Err(err) => return fail(&err, 1),
+            };
+            for upload in &uploads {
+                match core::attach(&client, &gid, upload).await {
+                    Ok(attachment) => println!("{}", attachment.gid),
+                    Err(err) => return fail(&err, err.exit_code()),
+                }
+            }
+            ExitCode::SUCCESS
         }
         Some(Command::Search { query, json }) => {
             let query = query.join(" ");
