@@ -532,7 +532,7 @@ Asked for by the user on 2026-12-07: paste an image into the comment or descript
   - a description with images saves with them.
 - UI: the footer and the hints include `Ctrl-v image`.
 
-**Done when:** fmt, clippy and the tests pass. The live checks I1 and I2 are left to the user (they chose on 2026-12-07 to skip them while building).
+**Done when:** fmt, clippy and the tests pass, and I1 and I2 hold on live Asana. Both confirmed by the user (2026-12-07).
 
 ## Tech Stack, Commands, Structure
 
@@ -647,8 +647,8 @@ Rendering asks for theme roles, never colors (F8). New theme roles are added onl
 
 - [x] **M1: Asana accepts a mention written as `<a data-asana-gid="GID"/>` in `html_text`/`html_notes`, keeps line breaks (`\n`) inside `<body>`, and notifies a mentioned person.** Test, before T14: `asn comment <task> -m $'Line one @<your-user-gid>\nLine two'` on a test task, then check it in the web app. Confirmed by the user (2026-11-17): the mention links and notifies, the line break is kept, and `&`/`<` show literally.
 
-- [ ] **I1: Asana accepts the upload as `asn` sends it** (`parent`, and `file` with a file name and content type). Test: `asn attach <task> shot.png` on a throwaway task, then check the web app. Not tried while building (the user's choice, 2026-12-07).
-- [ ] **I2: Asana accepts `<img data-asana-gid="…"/>` on its own line between lines of text in `html_notes`, and shows the image inline.** The docs say: "Use `<img data-asana-gid="1234" />` after attaching the image to the task." Test: paste an image into a description in the TUI, save, and check the web app.
+- [x] **I1: Asana accepts the upload as `asn` sends it** (`parent`, and `file` with a file name and content type). Test: `asn attach <task> shot.png` on a throwaway task, then check the web app. Not tried while building (the user's choice); confirmed by the user on live Asana (2026-12-07).
+- [x] **I2: Asana accepts `<img data-asana-gid="…"/>` on its own line between lines of text in `html_notes`, and shows the image inline.** The docs say: "Use `<img data-asana-gid="1234" />` after attaching the image to the task." Test: paste an image into a description in the TUI, save, and check the web app. Confirmed by the user on live Asana (2026-12-07).
 - [ ] **I3: What plain `notes` holds for an inline image.** Undocumented. Needed only to keep inline images through an edit (Not Doing).
 
 ## Not Doing (and Why)
