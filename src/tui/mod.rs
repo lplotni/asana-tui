@@ -6,6 +6,7 @@ pub mod board;
 pub mod dance;
 pub mod images;
 pub mod keys;
+pub mod paste;
 pub mod picker;
 pub mod theme;
 pub mod tint;
@@ -58,12 +59,13 @@ pub async fn run(
     // ratatui::init enters raw mode and the alternate screen, and installs a
     // panic hook that restores the terminal before the panic is printed.
     let mut terminal = ratatui::init();
-    // Focus reports let a refresh back off in the background (F30). They're
-    // switched off wherever raw mode is restored, the panic hook included.
-    focus_reports(true);
+    // Focus reports let a refresh back off in the background (F30), and
+    // bracketed paste sends a paste in one piece (F33c). They're switched
+    // off wherever raw mode is restored, the panic hook included.
+    terminal_reports(true);
     let restore = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        focus_reports(false);
+        terminal_reports(false);
         restore(info);
     }));
     // Ask the terminal which graphics protocol it speaks before the input
@@ -143,7 +145,7 @@ pub async fn run(
         }
     };
 
-    focus_reports(false);
+    terminal_reports(false);
     ratatui::restore();
     let unfinished = finish_writes(&mut writes, WRITE_GRACE).await;
     if unfinished > 0 {
@@ -186,7 +188,7 @@ async fn edit_in_terminal(
     initial: String,
 ) -> Option<String> {
     input.pause().await;
-    focus_reports(false);
+    terminal_reports(false);
     ratatui::restore();
     let editor = editor.to_owned();
     let text = tokio::task::spawn_blocking(move || editor::edit(&editor, &initial))
@@ -199,7 +201,7 @@ async fn edit_in_terminal(
         std::io::stdout(),
         ratatui::crossterm::terminal::EnterAlternateScreen
     );
-    focus_reports(true);
+    terminal_reports(true);
     let _ = terminal.clear();
     input.resume();
     text
@@ -226,6 +228,7 @@ fn spawn_input_reader(tx: UnboundedSender<Msg>, gate: Arc<InputGate>) {
             }
             let msg = match event::read() {
                 Ok(Event::Key(key)) => Msg::Key(key),
+                Ok(Event::Paste(text)) => Msg::Paste(text),
                 Ok(Event::Resize(width, height)) => {
                     Msg::Resize(ui::sizes(ratatui::layout::Rect::new(0, 0, width, height)))
                 }
@@ -376,6 +379,29 @@ fn run_effects(
                         task_gid,
                         local_gid,
                         result,
+                    }
+                }
+                Effect::ReadPastedFiles {
+                    task_gid,
+                    paths,
+                    text,
+                } => {
+                    let read = tokio::task::spawn_blocking(move || paste::read_images(&paths))
+                        .await
+                        .unwrap_or_else(|e| Err(Some(e.to_string())));
+                    match read {
+                        Ok(images) => Msg::Pasted {
+                            task_gid,
+                            images,
+                            text: String::new(),
+                            problem: None,
+                        },
+                        Err(problem) => Msg::Pasted {
+                            task_gid,
+                            images: Vec::new(),
+                            text,
+                            problem,
+                        },
                     }
                 }
                 Effect::UploadImages {
@@ -532,15 +558,18 @@ fn run_effects(
     }
 }
 
-/// Turns the terminal's focus reports on or off (F30). Off wherever raw mode
-/// is restored, so neither the shell nor `$EDITOR` gets `^[[I`/`^[[O`.
-fn focus_reports(on: bool) {
-    use ratatui::crossterm::event::{DisableFocusChange, EnableFocusChange};
+/// Turns the terminal's focus reports (F30) and bracketed paste (F33c) on
+/// or off. Off wherever raw mode is restored, so neither the shell nor
+/// `$EDITOR` gets `^[[I`/`^[[O` or paste markers.
+fn terminal_reports(on: bool) {
+    use ratatui::crossterm::event::{
+        DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
+    };
     let mut out = std::io::stdout();
     let _ = if on {
-        ratatui::crossterm::execute!(out, EnableFocusChange)
+        ratatui::crossterm::execute!(out, EnableFocusChange, EnableBracketedPaste)
     } else {
-        ratatui::crossterm::execute!(out, DisableFocusChange)
+        ratatui::crossterm::execute!(out, DisableFocusChange, DisableBracketedPaste)
     };
 }
 

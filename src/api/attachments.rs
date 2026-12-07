@@ -110,15 +110,20 @@ pub struct Attachment {
 impl Attachment {
     /// Whether the file is an image we can decode, judged by its name.
     pub fn is_image(&self) -> bool {
-        let extension = self
-            .name
-            .rsplit_once('.')
-            .map(|(_, ext)| ext.to_ascii_lowercase());
-        matches!(
-            extension.as_deref(),
-            Some("png" | "jpg" | "jpeg" | "gif" | "webp")
-        )
+        is_image_name(&self.name)
     }
+}
+
+/// Whether a file named `name` is an image `asn` shows and pastes: PNG,
+/// JPEG, GIF or WebP, by its extension in any case.
+pub fn is_image_name(name: &str) -> bool {
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase());
+    matches!(
+        extension.as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp")
+    )
 }
 
 impl Client {

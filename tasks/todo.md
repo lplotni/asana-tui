@@ -42,16 +42,16 @@ Plan: [`plan.md`](plan.md). Spec: [`docs/SPEC-board.md`](../docs/SPEC-board.md) 
 
 ---
 
-### - [ ] T57: Paste a file path (F33c)
+### - [x] T57: Paste a file path (F33c)
 
 **Description:** The TUI turns bracketed paste on with focus reports and off wherever raw mode is restored. `Event::Paste` becomes `Msg::Paste`. In the editor, a paste that is only paths to image files sends `ReadPastedFiles`, which reads them (100 MB at most, must start like an image) and answers with `Msg::Pasted`, or with the text to insert. Any other paste goes in as text in one piece. Outside the editor a paste is replayed as keys.
 
 **Acceptance criteria:**
-- [ ] Paths are read from escaped spaces, quotes, `file://` URLs and several files; a relative path or a non-image is text.
-- [ ] A text paste goes into the editor in one piece, line breaks kept, without the mention picker.
-- [ ] A file that can't be used goes in as text, with a toast saying why (none when it doesn't exist).
-- [ ] A paste into the search outside the editor works as before.
-- [ ] `tui.md` describes pasting.
+- [x] Paths are read from escaped spaces, quotes, `file://` URLs and several files; a relative path or a non-image is text.
+- [x] A text paste goes into the editor in one piece, line breaks kept, without the mention picker.
+- [x] A file that can't be used goes in as text, with a toast saying why (none when it doesn't exist).
+- [x] A paste into the search outside the editor works as before.
+- [x] `tui.md` describes pasting.
 
 **Verification:** `cargo test`, clippy, fmt.
 

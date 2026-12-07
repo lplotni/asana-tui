@@ -15,7 +15,7 @@ The bottom line always shows the keys that work in the current context, and `?` 
 | `o` | Open the task in the browser |
 | `d` | Mark the task complete (or incomplete again); `d` as the very next key undoes it |
 | `Tab a` | Assign the task: `Me` and `Unassigned` come first, typing searches people |
-| `c` (or `Tab c`) | Comment on the task in an editor overlay: `Ctrl-s` posts, `Esc` cancels (the text is kept for the next `c`), `Ctrl-o` continues in your `$EDITOR`; posting marks the task's notifications read. Typing `@` mentions someone: type part of a name, `Enter` inserts it (people, projects and tasks; `Esc` types a plain `@`) |
+| `c` (or `Tab c`) | Comment on the task in an editor overlay: `Ctrl-s` posts, `Esc` cancels (the text is kept for the next `c`), `Ctrl-o` continues in your `$EDITOR`; posting marks the task's notifications read. Typing `@` mentions someone: type part of a name, `Enter` inserts it (people, projects and tasks; `Esc` types a plain `@`). Pasted images are attached ([below](#pasting-images)) |
 | `Tab e` | Edit the description as plain text in the same overlay (`Ctrl-s` saves), with `@` mentions as in comments; mentions already in it show as names and are kept. Asks first if it has other formatting (links, lists, bold), which plain text removes |
 | `p` (or `Tab p`) | Add the task to a project: type to search, `Ctrl-n`/`Ctrl-p` to move, `Enter` to choose, then pick a section |
 | `m` | Move the task to another section: pick the project if it's in several, then the section (its current one is marked ✓; `j`/`k` or `Ctrl-n`/`Ctrl-p` move) |
@@ -30,6 +30,14 @@ The bottom line always shows the keys that work in the current context, and `?` 
 | `:` | Commands: `:q`, `:refresh`, `:unread`, `:read-all` (marks everything loaded read) |
 | `?` | All keys (generated from the keymap) |
 | `q` / `Ctrl-c` | Back (from the task pane or visual mode), else quit / quit from anywhere |
+
+### Pasting images
+
+In the comment editor, a pasted image is attached to the task:
+- **Drag an image file onto the terminal**, or paste its path. `asn` reads PNG, JPEG, GIF and WebP files of up to 100 MB, and shows each as a label on its own line: `[image: Screenshot.png]`. Other pasted text goes in as text, in one piece.
+- `Ctrl-s` uploads the images whose labels are still in the text, then posts the rest as the comment. Delete a label to drop its image. With only images, no comment is posted.
+- Asana's API can't put an image inside a comment, so it shows as the task's attachment, next to the comment.
+- If an image is refused, nothing is posted, and `c` reopens your text without the images already attached.
 
 ## Boards
 

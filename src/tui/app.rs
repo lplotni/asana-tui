@@ -67,6 +67,8 @@ pub type Loaded = Result<(Vec<Notification>, Option<String>), String>;
 #[derive(Debug)]
 pub enum Msg {
     Key(KeyEvent),
+    /// Text the terminal pasted in one piece (bracketed paste, F33c).
+    Paste(String),
     /// How much fits on screen (sent on start and resize).
     Resize(Sizes),
     /// Whom task `task_gid` is assigned to now, or why it wasn't assigned.
@@ -145,10 +147,13 @@ pub enum Msg {
         local_gid: String,
         result: Result<Box<TaskStory>, String>,
     },
-    /// Images read for the editor on `task_gid`, to go in at its cursor (F33).
+    /// Images read for the editor on `task_gid`, to go in at its cursor;
+    /// or, when there are none, the pasted `text` instead and why (F33).
     Pasted {
         task_gid: String,
         images: Vec<Upload>,
+        text: String,
+        problem: Option<String>,
     },
     /// The images of comment `local_gid` were uploaded: the first
     /// `attached` of them, and the refusal that stopped the rest, if any.
@@ -280,6 +285,13 @@ pub enum Effect {
         local_gid: String,
         text: String,
         mentions: Vec<Mention>,
+    },
+    /// Read the image files a paste named, then send [`Msg::Pasted`] with
+    /// them, or with `text` to put in instead (F33c).
+    ReadPastedFiles {
+        task_gid: String,
+        paths: Vec<String>,
+        text: String,
     },
     /// Upload the images of comment `local_gid` to the task, in order, then
     /// send [`Msg::ImagesUploaded`] (F33b).
@@ -1023,14 +1035,24 @@ impl App {
                 self.external_images.clear();
                 Vec::new()
             }
-            Msg::Pasted { task_gid, images } => {
+            Msg::Paste(text) => self.paste(text),
+            Msg::Pasted {
+                task_gid,
+                images,
+                text,
+                problem,
+            } => {
                 let Some(editor) = self.editor.as_mut().filter(|e| e.task_gid == task_gid) else {
                     return Vec::new();
                 };
-                if editor.kind == EditorKind::Description {
+                if editor.kind == EditorKind::Description && !images.is_empty() {
                     self.toast = Some(Toast::info("Images can be pasted into comments"));
-                } else {
-                    editor.paste_images(images);
+                    return Vec::new();
+                }
+                editor.paste_images(images);
+                editor.textarea.insert_str(text);
+                if let Some(problem) = problem {
+                    self.toast = Some(Toast::error(problem));
                 }
                 Vec::new()
             }
@@ -2719,6 +2741,35 @@ impl App {
         let draft = self.drafts.remove(&task_gid).unwrap_or_default();
         self.editor = Some(Editor::from_draft(EditorKind::Comment, task_gid, draft));
         Vec::new()
+    }
+
+    /// Pasted text (F33c). In the editor it goes in at once, or, when it
+    /// names image files, they're read to go in as images. Anywhere else
+    /// it's typed key by key, as terminals sent pastes before.
+    fn paste(&mut self, text: String) -> Vec<Effect> {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let picker_open = self.picker.is_some();
+        if let Some(editor) = self.editor.as_mut().filter(|_| !picker_open) {
+            if let Some(paths) = super::paste::image_paths(&text) {
+                return vec![Effect::ReadPastedFiles {
+                    task_gid: editor.task_gid.clone(),
+                    paths,
+                    text,
+                }];
+            }
+            editor.textarea.insert_str(&text);
+            return Vec::new();
+        }
+        let mut effects = Vec::new();
+        for c in text.chars() {
+            let code = match c {
+                '\n' => KeyCode::Enter,
+                '\t' => KeyCode::Tab,
+                c => KeyCode::Char(c),
+            };
+            effects.extend(self.handle(Msg::Key(KeyEvent::new(code, KeyModifiers::NONE))));
+        }
+        effects
     }
 
     /// A key in the editor overlay: `Ctrl-s` posts or saves, `Esc`/`Ctrl-c`

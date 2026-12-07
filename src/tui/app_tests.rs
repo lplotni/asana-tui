@@ -4847,6 +4847,8 @@ fn paste(app: &mut App, task_gid: &str, names: &[&str]) -> Vec<Effect> {
     app.update(Msg::Pasted {
         task_gid: task_gid.into(),
         images: names.iter().map(|n| png(n)).collect(),
+        text: String::new(),
+        problem: None,
     })
 }
 
@@ -5099,4 +5101,76 @@ fn images_go_into_comments_only_until_descriptions_take_them() {
 
     assert_eq!(editing(&app).unwrap().2, "Old text");
     assert!(app.toast.is_some());
+}
+
+// --- Pasting (F33c) -------------------------------------------------------
+
+#[test]
+fn a_paste_goes_into_the_editor_in_one_piece_without_the_picker() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "cSay ");
+
+    let effects = app.update(Msg::Paste("hi @Ada\r\nsecond\rthird".into()));
+
+    assert!(effects.is_empty());
+    assert!(app.picker.is_none());
+    assert_eq!(editing(&app).unwrap().2, "Say hi @Ada\nsecond\nthird");
+}
+
+#[test]
+fn a_pasted_image_path_is_read_for_the_editor() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "c");
+    let text = "/Users/ada/Desktop/Screen\\ Shot.png ";
+
+    let effects = app.update(Msg::Paste(text.into()));
+
+    assert_eq!(
+        effects,
+        [Effect::ReadPastedFiles {
+            task_gid: "t0".into(),
+            paths: vec!["/Users/ada/Desktop/Screen Shot.png".into()],
+            text: text.into(),
+        }]
+    );
+    assert_eq!(editing(&app).unwrap().2, "");
+}
+
+#[test]
+fn a_path_that_cant_be_used_goes_in_as_text_with_the_reason() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "c");
+
+    app.update(Msg::Pasted {
+        task_gid: "t0".into(),
+        images: vec![],
+        text: "/tmp/fake.png".into(),
+        problem: Some("/tmp/fake.png isn't an image".into()),
+    });
+
+    assert_eq!(editing(&app).unwrap().2, "/tmp/fake.png");
+    let toast = app.toast.as_ref().unwrap();
+    assert!(toast.is_error);
+    assert_eq!(toast.text, "/tmp/fake.png isn't an image");
+}
+
+#[test]
+fn outside_the_editor_a_paste_is_typed_key_by_key() {
+    let mut app = fruit_inbox();
+    keys(&mut app, ":");
+
+    app.update(Msg::Paste("unread".into()));
+
+    assert_eq!(app.command.as_deref(), Some("unread"));
+}
+
+#[test]
+fn a_paste_into_the_mention_picker_goes_into_its_query() {
+    let mut app = loaded(3, 10);
+    keys(&mut app, "c@");
+
+    app.update(Msg::Paste("Ada".into()));
+
+    assert_eq!(app.picker.as_ref().unwrap().query, "Ada");
+    assert_eq!(editing(&app).unwrap().2, "");
 }
